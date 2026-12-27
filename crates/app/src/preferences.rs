@@ -28,7 +28,7 @@ pub fn show(ctx: &Context, common: &mut Common, medium: Option<Medium>) {
                     ui,
                     |ui| {
                         ui.set_width(430.0);
-                        appearance(ui, &mut common.settings);
+                        appearance(ui, common);
                         fonts(ui, common, medium);
                         writing(ui, &mut common.settings);
                         proofing(ui, &mut common.settings);
@@ -49,7 +49,9 @@ fn section(ui: &mut Ui, name: &str) {
     ui.add_space(2.0);
 }
 
-fn appearance(ui: &mut Ui, settings: &mut Settings) {
+fn appearance(ui: &mut Ui, common: &mut Common) {
+    let settings = &mut common.settings;
+    let dark = common.palette.dark;
     ui.label(RichText::new("Appearance").font(serif(18.0)));
     row(ui, "Mode", |ui| {
         let options = [Mode::Dark, Mode::Light, Mode::System].map(|m| (m, m.label()));
@@ -57,20 +59,27 @@ fn appearance(ui: &mut Ui, settings: &mut Settings) {
     });
     ui.add_space(4.0);
     ui.weak("Light");
-    tones(ui, &mut settings.light);
+    // Choosing a colour always shows it, even from the other mode.
+    if tones(ui, &mut settings.light, !dark) && dark {
+        settings.mode = Mode::Light;
+    }
     ui.add_space(4.0);
     ui.weak("Dark");
-    tones(ui, &mut settings.dark);
+    if tones(ui, &mut settings.dark, dark) && !dark {
+        settings.mode = Mode::Dark;
+    }
 }
 
-/// A little page in each tone, from warm to cool.
-fn tones<T: Tone>(ui: &mut Ui, value: &mut T) {
+/// A little page in each tone, from warm to cool. Only the tone in use is
+/// marked. Returns true when one is chosen.
+fn tones<T: Tone>(ui: &mut Ui, value: &mut T, in_use: bool) -> bool {
+    let mut chosen = false;
     ui.columns_const(|columns: &mut [Ui; 3]| {
         for (ui, tone) in columns.iter_mut().zip(T::ALL) {
             let p = tone.palette();
             let size = vec2(ui.available_width(), 62.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            let on = *value == tone;
+            let on = in_use && *value == tone;
             response
                 .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, tone.label()));
             let accent = ui.visuals().hyperlink_color;
@@ -96,9 +105,11 @@ fn tones<T: Tone>(ui: &mut Ui, value: &mut T) {
             painter.text(at + vec2(0.0, 14.0), Align2::CENTER_CENTER, tone.hint(), small, p.faint);
             if response.clicked() {
                 *value = tone;
+                chosen = true;
             }
         }
     });
+    chosen
 }
 
 fn fonts(ui: &mut Ui, common: &mut Common, medium: Option<Medium>) {
