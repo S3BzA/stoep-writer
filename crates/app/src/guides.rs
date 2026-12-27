@@ -1,0 +1,685 @@
+//! Help: how the application works, a screenplay cheat sheet, and slides
+//! that show what each kind of paragraph in a book is for.
+
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{
+    self, Align, Align2, Context, FontId, Frame, Id, Key, Layout, Margin, Rect, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
+use scrypted_core::model::{BlockKind, Medium, Style};
+
+use crate::app::Common;
+use crate::theme::{Palette, serif};
+use crate::typefaces::page_font;
+use crate::widgets::{dialog, entry, primary, quiet, title};
+
+// ---- Samples --------------------------------------------------------------
+
+type Line = (BlockKind, &'static str);
+
+/// Where a kind of paragraph sits, as parts of the width of the text.
+fn place(kind: BlockKind) -> (f32, f32, Align) {
+    match kind {
+        BlockKind::Character => (2.2 / 6.0, 3.3 / 6.0, Align::Min),
+        BlockKind::Parenthetical => (1.6 / 6.0, 2.4 / 6.0, Align::Min),
+        BlockKind::Dialogue => (1.0 / 6.0, 3.5 / 6.0, Align::Min),
+        BlockKind::Transition => (0.0, 1.0, Align::Max),
+        BlockKind::Chapter | BlockKind::SceneBreak => (0.0, 1.0, Align::Center),
+        BlockKind::Quote => (0.08, 0.84, Align::Min),
+        _ => (0.0, 1.0, Align::Min),
+    }
+}
+
+/// A piece of a page. With a `subject`, everything else on it is faint.
+fn sample(ui: &mut Ui, p: &Palette, size: f32, lines: &[Line], subject: Option<BlockKind>) {
+    let mut above = None;
+    for (kind, text) in lines {
+        let kind = *kind;
+        let (left, width, align) = place(kind);
+        let full = ui.available_width();
+        let (scale, style, gap) = match kind {
+            BlockKind::Chapter => (1.4, Style::PLAIN, 0.0),
+            BlockKind::Section => (1.1, Style::ITALIC, 0.5),
+            BlockKind::Quote => (1.0, Style::PLAIN, 0.4),
+            _ if matches!(above, Some(BlockKind::Chapter | BlockKind::Quote)) => {
+                (1.0, Style::PLAIN, 0.6)
+            }
+            _ => (1.0, Style::PLAIN, 0.0),
+        };
+        if above.is_some() {
+            ui.add_space(gap * size);
+        }
+        // Only a paragraph that follows another is indented.
+        let indent = if kind == BlockKind::Paragraph && above == Some(BlockKind::Paragraph) {
+            size * 1.4
+        } else {
+            0.0
+        };
+        let ink = if subject.is_none_or(|s| s == kind) { p.ink } else { p.faint };
+        let mut job = LayoutJob { halign: align, ..LayoutJob::default() };
+        job.wrap.max_width = full * width;
+        // *Stars* mark italics and double ones bold, as in the saved files.
+        let mut on = style;
+        let mut first = indent;
+        if kind == BlockKind::SceneBreak {
+            job.append(text, 0.0, TextFormat::simple(page_font(on, size), ink));
+        }
+        let text = if kind == BlockKind::SceneBreak { "" } else { text };
+        for (i, strong) in text.split("**").enumerate() {
+            if i > 0 {
+                on = on.toggled(Style::BOLD);
+            }
+            for (j, part) in strong.split('*').enumerate() {
+                if j > 0 {
+                    on = on.toggled(Style::ITALIC);
+                }
+                if !part.is_empty() {
+                    let font = page_font(on, size * scale);
+                    job.append(part, first, TextFormat::simple(font, ink));
+                    first = 0.0;
+                }
+            }
+        }
+        let galley = ui.painter().layout_job(job);
+        let (rect, _) = ui.allocate_exact_size(vec2(full, galley.size().y), Sense::hover());
+        let x = match align {
+            Align::Min => rect.left() + full * left,
+            Align::Center => rect.center().x,
+            Align::Max => rect.right(),
+        };
+        ui.painter().galley(pos2(x, rect.top()), galley, ink);
+        above = Some(kind);
+    }
+}
+
+/// A manuscript beside a paperback, small enough that only their shape shows.
+fn two_pages(ui: &mut Ui, p: &Palette) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 126.0), Sense::hover());
+    let painter = ui.painter();
+    let line = |x: f32, y: f32, width: f32| {
+        painter.hline(x..=x + width, y, Stroke::new(1.5, p.faint));
+    };
+    // Name, middle, page size, margin, line spacing, and whether lines end
+    // level on the right.
+    let pages = [
+        ("Manuscript", -90.0, vec2(74.0, 104.0), 10.0, 8.0, false),
+        ("Paperback", 90.0, vec2(54.0, 83.0), 7.0, 4.0, true),
+    ];
+    const RAGGED: [f32; 5] = [0.98, 0.9, 0.95, 0.86, 0.93];
+    for (name, x, size, margin, spacing, level) in pages {
+        let middle = pos2(rect.center().x + x, rect.top() + 52.0);
+        let page = Rect::from_center_size(middle, size);
+        let edge = Stroke::new(1.0, p.line);
+        painter.rect(page, 2.0, p.page, edge, StrokeKind::Inside);
+        let width = size.x - 2.0 * margin;
+        let mut y = page.top() + margin + 2.0;
+        let mut n = 0;
+        while y < page.bottom() - margin {
+            // Every fourth line starts a paragraph and follows a short one.
+            let indent = if n % 4 == 0 { 7.0 } else { 0.0 };
+            let part = match n % 4 {
+                3 => 0.55,
+                _ if level => 1.0,
+                _ => RAGGED[n % RAGGED.len()],
+            };
+            line(page.left() + margin + indent, y, width * part - indent);
+            y += spacing;
+            n += 1;
+        }
+        let at = pos2(middle.x, rect.bottom());
+        let font = FontId::proportional(12.0);
+        painter.text(at, Align2::CENTER_BOTTOM, name, font, p.ink);
+    }
+}
+
+fn paper(p: &Palette) -> Frame {
+    Frame::new().fill(p.desk).corner_radius(6).inner_margin(Margin::symmetric(16, 12))
+}
+
+fn heading(ui: &mut Ui, text: &str) {
+    ui.add_space(12.0);
+    ui.label(title(text, 18.0));
+}
+
+fn point(ui: &mut Ui, text: &str) {
+    ui.add(egui::Label::new(text).wrap());
+    ui.add_space(3.0);
+}
+
+/// A short name on the left and what it means on the right.
+fn term(ui: &mut Ui, p: &Palette, width: f32, name: &str, meaning: &str) {
+    ui.horizontal_top(|ui| {
+        let left =
+            ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                ui.add(egui::Label::new(RichText::new(name).color(p.accent)).wrap());
+            });
+        left.response.on_hover_text(name);
+        ui.add(egui::Label::new(meaning).wrap());
+    });
+    ui.add_space(2.0);
+}
+
+// ---- The screenplay cheat sheet -------------------------------------------
+
+struct Element {
+    kind: BlockKind,
+    lines: &'static [Line],
+    about: &'static [&'static str],
+}
+
+const ELEMENTS: [Element; 6] = {
+    use BlockKind::*;
+    [
+        Element {
+            kind: Scene,
+            lines: &[(Scene, "INT. FARMHOUSE KITCHEN - NIGHT")],
+            about: &[
+                "Inside or outside, then the place, then the time of day. Start a new one \
+                 whenever the place or the time changes.",
+                "Type INT. or EXT. and the line formats itself.",
+            ],
+        },
+        Element {
+            kind: Action,
+            lines: &[(
+                Action,
+                "THANDI (60s, unhurried) sets the kettle down. Headlights cross the wall.",
+            )],
+            about: &[
+                "Only what we can see and hear, in the present tense. Keep each paragraph to \
+                 about four lines or fewer.",
+                "Put a character’s name in capitals the first time they appear, with an age and \
+                 a telling detail.",
+            ],
+        },
+        Element {
+            kind: Character,
+            lines: &[(Character, "THANDI")],
+            about: &["Who is speaking. Use the same name every time. From an action line, press \
+                      Tab to get here."],
+        },
+        Element {
+            kind: Parenthetical,
+            lines: &[(Character, "THANDI"), (Parenthetical, "(not turning)")],
+            about: &["How a line is said, or a small action during it. Use it only when the \
+                      words alone would be misread."],
+        },
+        Element {
+            kind: Dialogue,
+            lines: &[(Character, "THANDI"), (Dialogue, "You’re late. The rain isn’t.")],
+            about: &[
+                "What is said. Press Enter after the name to get here. If the speech crosses \
+                      a page, Scrypted adds (MORE) and (CONT’D).",
+            ],
+        },
+        Element {
+            kind: Transition,
+            lines: &[(Transition, "CUT TO:")],
+            about: &[
+                "A new scene already implies a cut, so use these sparingly. SMASH CUT TO: or DISSOLVE TO: should earn its place.",
+            ],
+        },
+    ]
+};
+
+const TERMS: [(&str, &str); 10] = [
+    ("INT. / EXT.", "Interior, exterior. INT./EXT. is for both at once, such as a moving car."),
+    ("DAY, NIGHT", "The usual times. Use DAWN or DUSK only if it matters."),
+    ("CONTINUOUS", "Follows the last scene with no gap in time."),
+    ("(V.O.)", "Voice-over: a narrator, a thought, or the far end of a phone call."),
+    ("(O.S.)", "Off screen: in the scene, but not in view."),
+    ("(CONT’D)", "The same person speaks again after some action. Scrypted adds it for you."),
+    ("SUPER:", "Words shown on the screen, such as a date or a place."),
+    ("INTERCUT", "Moves back and forth between two places, such as a phone call."),
+    ("MONTAGE", "A run of short moments that show time passing."),
+    ("BEAT", "A short pause."),
+];
+
+const HABITS: [&str; 5] = [
+    "One page is about one minute on screen. Most features run 90 to 120 pages.",
+    "Leave out camera directions. Write what we notice, and the shot suggests itself.",
+    "Don’t write what can’t be filmed, such as thoughts or backstory. Show it.",
+    "Enter a scene late and leave it early.",
+    "Leave scene numbers out until the script goes into production.",
+];
+
+/// Stays open beside the page, so that it can be read while writing.
+/// Returns false once it is closed.
+pub fn cheat_sheet(ctx: &Context, common: &Common) -> bool {
+    let p = common.palette;
+    let mut open = true;
+    let area = ctx.content_rect();
+    egui::Window::new(RichText::new("Screenplay cheat sheet").font(serif(20.0)))
+        .id(Id::unique("cheat-sheet"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .pivot(Align2::RIGHT_TOP)
+        .default_pos(pos2(area.right() - 24.0, area.top() + 56.0))
+        .default_size([424.0, area.height() - 170.0])
+        .show(ctx, |ui| {
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                // Leaves room for the scroll bar.
+                Frame::new().inner_margin(Margin { right: 14, ..Margin::ZERO }).show(ui, |ui| {
+                    ui.set_width(410.0);
+                    for (i, element) in ELEMENTS.iter().enumerate() {
+                        if i > 0 {
+                            ui.add_space(12.0);
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(title(element.kind.label(), 18.0));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.weak(format!("Ctrl+{}", i + 1));
+                            });
+                        });
+                        paper(&p).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            sample(ui, &p, 12.0, element.lines, Some(element.kind));
+                        });
+                        for text in element.about {
+                            point(ui, text);
+                        }
+                    }
+                    heading(ui, "Common terms");
+                    for (name, meaning) in TERMS {
+                        term(ui, &p, 96.0, name, meaning);
+                    }
+                    heading(ui, "Good habits");
+                    for text in HABITS {
+                        point(ui, text);
+                    }
+                    heading(ui, "Moving along");
+                    term(ui, &p, 96.0, "Enter", "On to what usually comes next");
+                    term(ui, &p, 96.0, "Tab", "On an empty line, tries the next kind of line");
+                    term(ui, &p, 96.0, "F1", "Shows or hides this sheet");
+                });
+            });
+        });
+    open
+}
+
+// ---- Slides about books ---------------------------------------------------
+
+struct Slide {
+    name: &'static str,
+    lines: &'static [Line],
+    subject: Option<BlockKind>,
+    about: &'static str,
+    how: &'static str,
+}
+
+const SLIDES: [Slide; 7] = {
+    use BlockKind::*;
+    [
+        Slide {
+            name: "Chapter",
+            lines: &[
+                (Chapter, "Chapter One"),
+                (Paragraph, "The wind came over the koppies before the rain did."),
+            ],
+            subject: Some(Chapter),
+            about: "Opens a chapter. It starts on a new page and appears in the outline, where \
+                    you can jump to it or drag it into a new order.",
+            how: "Press Ctrl+1, or type # and a space. You can also use + Chapter in the outline.",
+        },
+        Slide {
+            name: "Subheading",
+            lines: &[
+                (Paragraph, "By Sunday the dam was full."),
+                (Section, "Three years earlier"),
+                (Paragraph, "The first thing Pieter sold was the tractor."),
+            ],
+            subject: Some(Section),
+            about: "Names a part inside a chapter, such as a date, a place or a change of \
+                    narrator. Most novels need few of these; non-fiction uses them often.",
+            how: "Press Ctrl+2, or type ## and a space.",
+        },
+        Slide {
+            name: "Paragraph",
+            lines: &[
+                (Paragraph, "She set the kettle on the stove and waited."),
+                (Paragraph, "“You came,” she said, when the bakkie’s door finally closed."),
+                (Paragraph, "“I said I would.”"),
+            ],
+            subject: Some(Paragraph),
+            about: "Ordinary text, and nearly all of your book. The first line is indented for \
+                    you, except after a heading or a break. Start a new one for each speaker.",
+            how: "Press Enter for a new one. Ctrl+3 turns any line back into a paragraph.",
+        },
+        Slide {
+            name: "Letter or quote",
+            lines: &[
+                (Paragraph, "The note was still under the sugar bowl."),
+                (Quote, "Gone to town for parts. Back before the rain. Don’t wait up."),
+                (Paragraph, "She read it twice."),
+            ],
+            subject: Some(Quote),
+            about: "Sets text apart from the story: a letter, a message, a poem or a passage \
+                    from another book. It is set in from both sides, so it needs no quotation \
+                    marks.",
+            how: "Press Ctrl+4, or type > and a space. Press Enter on an empty line to go back \
+                  to normal text.",
+        },
+        Slide {
+            name: "Scene break",
+            lines: &[
+                (Paragraph, "Nobody spoke on the drive home."),
+                (SceneBreak, "* * *"),
+                (Paragraph, "In the morning the veld was green."),
+            ],
+            subject: Some(SceneBreak),
+            about: "A pause inside a chapter. It tells the reader that time has passed, or that \
+                    the place or point of view has changed.",
+            how: "Press Enter twice after a paragraph, or press Ctrl+5.",
+        },
+        Slide {
+            name: "Italic and bold",
+            lines: &[
+                (Paragraph, "*He knows*, she thought. *He has always known.*"),
+                (Paragraph, "She had read *The Story of an African Farm* until it fell apart."),
+                (Paragraph, "The sign on the gate said **NO ENTRY**."),
+            ],
+            subject: None,
+            about: "Italics are for thoughts, stress and the titles of books, films and ships. \
+                    Bold is rare in fiction. Underlining is mostly a leftover from typewriters.",
+            how: "Press Ctrl+I, Ctrl+B or Ctrl+U, before typing or with text selected.",
+        },
+        Slide {
+            name: "Manuscript or paperback",
+            // Drawn by `two_pages` instead.
+            lines: &[],
+            subject: None,
+            about: "Manuscript is the double-spaced page that agents and publishers ask for. \
+                    Paperback shows your book as a reader might hold it. Only the page changes, \
+                    never your words.",
+            how: "Click the book’s title at the top of the window, then choose a page style.",
+        },
+    ]
+};
+
+/// Moves through the slides with the arrow keys, before the page sees them.
+pub fn turn_slides(ctx: &Context, at: &mut usize) {
+    let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    if pressed(Key::ArrowRight) {
+        *at = (*at + 1).min(SLIDES.len() - 1);
+    }
+    if pressed(Key::ArrowLeft) {
+        *at = at.saturating_sub(1);
+    }
+}
+
+/// Returns false once it is closed.
+pub fn book_slides(ctx: &Context, common: &Common, at: &mut usize) -> bool {
+    let p = common.palette;
+    let slide = &SLIDES[*at];
+    let mut close = false;
+    close |= dialog(ctx, "book-slides", slide.name, 500.0, |ui| {
+        // Every slide is the same height, so that the buttons stay put.
+        paper(&p).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_height(128.0);
+            if slide.lines.is_empty() {
+                two_pages(ui, &p);
+            } else {
+                sample(ui, &p, 17.0, slide.lines, slide.subject);
+            }
+        });
+        ui.add_space(8.0);
+        ui.vertical(|ui| {
+            ui.set_min_height(108.0);
+            ui.add(egui::Label::new(slide.about).wrap());
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(RichText::new(slide.how).color(p.faint)).wrap());
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let last = *at + 1 == SLIDES.len();
+            if ui.add_enabled(*at > 0, egui::Button::new("Back")).clicked() {
+                *at -= 1;
+            }
+            if primary(ui, &p, if last { "Done" } else { "Next" }).clicked() {
+                if last { close = true } else { *at += 1 }
+            }
+            ui.weak(format!("{} of {}", *at + 1, SLIDES.len()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close |= quiet(ui, "Close").clicked();
+            });
+        });
+    });
+    !close
+}
+
+/// What the button that opens a guide says.
+pub fn name(medium: Medium) -> &'static str {
+    match medium {
+        Medium::Screenplay => "Cheat sheet",
+        Medium::Novel => "Formatting",
+    }
+}
+
+// ---- Help -----------------------------------------------------------------
+
+struct Topic {
+    name: &'static str,
+    /// A bold opening, then the rest.
+    points: &'static [(&'static str, &'static str)],
+}
+
+const TOPICS: [Topic; 7] = [
+    Topic {
+        name: "Saving",
+        points: &[
+            (
+                "It saves by itself.",
+                "Your work is saved about a second after you stop typing, and again when you \
+                 switch to another window, go back to your projects or close Scrypted. Ctrl+S \
+                 saves at once.",
+            ),
+            (
+                "Check the bottom right corner.",
+                "It says Saved, Saving… or Not saved. If something goes wrong, Scrypted tells \
+                 you and keeps trying, and it won’t close over unsaved work without asking.",
+            ),
+            (
+                "Your files are yours.",
+                "Each project is an ordinary folder. The text is a plain file that other \
+                 programs can open: Markdown for books, Fountain for screenplays.",
+            ),
+            ("Deleting is reversible.", "Deleted projects and notes go to the recycle bin."),
+            (
+                "Keep a backup.",
+                "Scrypted doesn’t keep old versions, and it forgets what can be undone when you \
+                 close a project. Copy the folder below somewhere safe now and then.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Formatting",
+        points: &[
+            (
+                "Just write.",
+                "In a screenplay, INT. starts a scene, and names lead into dialogue. In a book, \
+                 paragraphs indent themselves and an empty line becomes a scene break.",
+            ),
+            (
+                "Change it any time.",
+                "The bottom left corner shows what the current paragraph is. Click it to choose \
+                 something else.",
+            ),
+            (
+                "Open the guide with F1.",
+                "Screenplays have a cheat sheet that stays open while you write. Books have a \
+                 few slides showing what each option is for.",
+            ),
+            (
+                "Let it finish names.",
+                "In screenplays, known characters and places are offered as you type. Press Tab \
+                 or Enter to accept.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Outline and notes",
+        points: &[
+            (
+                "Move around.",
+                "The sidebar lists every chapter or scene. Click one to go there, or drag it to \
+                 a new place and its text goes with it.",
+            ),
+            (
+                "Remember people and places.",
+                "Under Notes, keep characters, places and anything else beside the page. Names \
+                 you add there are never marked as misspelt.",
+            ),
+            ("Find and replace.", "Press Ctrl+F to find something, or Ctrl+H to replace it."),
+        ],
+    },
+    Topic {
+        name: "Focus and goals",
+        points: &[
+            (
+                "Focus mode.",
+                "Press F11 to hide everything but the page. Other paragraphs fade so that you \
+                 see only the one you’re on. Press Esc to leave.",
+            ),
+            (
+                "A daily goal.",
+                "Click the count for today, at the bottom right, to see the last two weeks and \
+                 set how many words you want to write each day.",
+            ),
+            (
+                "A target for the whole project.",
+                "Click the project’s title at the top of its window to set a target length and \
+                 fill in the title page.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Spelling",
+        points: &[
+            (
+                "South African English.",
+                "Spelling and grammar are checked as you write, on this computer. Nothing is \
+                 sent anywhere.",
+            ),
+            (
+                "Fix or teach.",
+                "Right-click an underlined word for suggestions, or add it to this project or to \
+                 your own dictionary.",
+            ),
+            ("Too distracting?", "Turn either check off in Preferences."),
+        ],
+    },
+    Topic {
+        name: "Exporting",
+        points: &[
+            ("How to export", "Open a project, then press Ctrl+E or click Export at the top."),
+            ("PDF", "Exactly the pages you see, ready to print or send."),
+            ("Word", "For editors and agents. Books always use the manuscript layout here."),
+            ("Final Draft", "For screenplays going to co-writers or production."),
+            ("EPUB", "For reading a book on a phone or e-reader."),
+        ],
+    },
+    Topic {
+        name: "Keys",
+        points: &[
+            ("F1", "Cheat sheet or formatting guide"),
+            ("F11", "Focus mode"),
+            ("Ctrl+1 to Ctrl+6", "What the paragraph is"),
+            ("Ctrl+B, I, U", "Bold, italic, underline"),
+            ("Shift+Enter", "New line in the same paragraph"),
+            ("Ctrl+Z, Ctrl+Y", "Undo, redo"),
+            ("Ctrl+F, Ctrl+H", "Find, replace"),
+            ("Ctrl+S", "Save now"),
+            ("Ctrl+E", "Export"),
+            ("Ctrl+\\", "Show or hide the sidebar"),
+            ("Ctrl+,", "Preferences"),
+            ("Ctrl and +, -, 0", "Page size on screen"),
+        ],
+    },
+];
+
+/// Returns false once it is closed.
+pub fn help(ctx: &Context, common: &Common, at: &mut usize) -> bool {
+    let p = common.palette;
+    let mut close = false;
+    // Fits the smallest window the application allows.
+    let height = (ctx.content_rect().height() - 190.0).clamp(220.0, 520.0);
+    close |= dialog(ctx, "help", "Help", 640.0, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.set_height(height);
+            ui.vertical(|ui| {
+                ui.set_width(150.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (i, topic) in TOPICS.iter().enumerate() {
+                    if ui.add(entry(topic.name, *at == i, 150.0)).clicked() {
+                        *at = i;
+                    }
+                }
+            });
+            ui.add_space(12.0);
+            let topic = &TOPICS[*at];
+            ScrollArea::vertical().id_salt(topic.name).auto_shrink(false).show(ui, |ui| {
+                let margin = Margin { right: 14, ..Margin::ZERO };
+                Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        if topic.name == "Keys" {
+                            for (key, does) in topic.points {
+                                term(ui, &p, 130.0, key, does);
+                            }
+                            return;
+                        }
+                        for (lead, rest) in topic.points {
+                            ui.label(RichText::new(*lead).font(serif(17.0)));
+                            point(ui, rest);
+                            ui.add_space(5.0);
+                        }
+                        if topic.name == "Saving" {
+                            saved_in(ui, &p, common);
+                        }
+                    })
+                });
+            });
+        });
+        ui.add_space(12.0);
+        close |= primary(ui, &p, "Done").clicked();
+    });
+    !close
+}
+
+fn saved_in(ui: &mut Ui, p: &Palette, common: &Common) {
+    let root = &common.library.root;
+    Frame::new()
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(6)
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.weak("Your projects are in");
+            let path = RichText::new(root.display().to_string()).font(FontId::proportional(13.0));
+            ui.add(egui::Label::new(path).wrap());
+            // The folder is made with the first project.
+            if root.is_dir() && ui.link("Open this folder").clicked() {
+                let _ = open::that_detached(root);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shortcuts shown are the elements' places in the menu.
+    #[test]
+    fn guides_cover_every_kind_in_menu_order() {
+        let sheet: Vec<_> = ELEMENTS.iter().map(|e| e.kind).collect();
+        assert_eq!(sheet, Medium::Screenplay.kinds());
+        let slides: Vec<_> = SLIDES.iter().filter_map(|s| s.subject).collect();
+        assert_eq!(slides, Medium::Novel.kinds());
+        for (slide, kind) in SLIDES.iter().zip(Medium::Novel.kinds()) {
+            assert_eq!(slide.name, kind.label());
+        }
+    }
+}

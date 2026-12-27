@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Vec2, pos2, vec2};
+use eframe::egui::{
+    self, Event, Key, Modifiers, MouseWheelUnit, PointerButton, TouchPhase, Vec2, pos2, vec2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use scrypted::app::{App, Places};
@@ -260,6 +262,110 @@ fn preferences_change_the_look_and_are_remembered() {
 }
 
 #[test]
+fn any_colour_can_be_chosen_from_either_mode() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Colours");
+    rig.key(CTRL, Key::Comma);
+    let mut choose = |tone: &str, mode: &str, kept: &str| {
+        rig.click(tone);
+        let path = rig.home.path().join("preferences.toml");
+        let saved = std::fs::read_to_string(path).unwrap();
+        assert!(saved.contains(&format!("mode = \"{mode}\"")), "{tone}: {saved}");
+        assert!(saved.contains(kept), "{tone}: {saved}");
+        rig.shot(&format!("80-{}", tone.to_lowercase().replace(' ', "-")));
+    };
+    choose("Midnight", "dark", "dark = \"midnight\"");
+    // Already the light tone from before, but not the one showing.
+    choose("Old paper", "light", "light = \"old-paper\"");
+    choose("Midnight", "dark", "dark = \"midnight\"");
+    choose("Mist", "light", "light = \"mist\"");
+    choose("Charcoal", "dark", "dark = \"charcoal\"");
+}
+
+#[test]
+fn help_explains_saving_and_the_rest() {
+    let mut rig = Rig::new();
+    rig.click("Help");
+    assert!(rig.has("It saves by itself"));
+    for (n, topic) in [
+        "Saving",
+        "Formatting",
+        "Outline and notes",
+        "Focus and goals",
+        "Spelling",
+        "Exporting",
+        "Keys",
+    ]
+    .iter()
+    .enumerate()
+    {
+        rig.click(topic);
+        rig.shot(&format!("9{n}-help-{}", topic.to_lowercase().replace(' ', "-")));
+    }
+    assert!(rig.has("Undo, redo"));
+    rig.key(Modifiers::NONE, Key::Escape);
+    assert!(!rig.has("Undo, redo"));
+    rig.key(Modifiers::NONE, Key::F1);
+    assert!(rig.has("It saves by itself"));
+    rig.click("Done");
+    rig.start("Book", "After");
+}
+
+#[test]
+fn the_cheat_sheet_stays_open_while_writing() {
+    let mut rig = Rig::new();
+    rig.start("Screenplay", "Sheet");
+    rig.click("Cheat sheet");
+    rig.write("int. shed - day\nDust.");
+    assert!(rig.has("Screenplay cheat sheet") && rig.has("Good habits"));
+    assert!(rig.manuscript("Sheet").ends_with("INT. SHED - DAY\n\nDust.\n"));
+    rig.shot("a0-cheat-sheet");
+    let at = pos2(1000.0, 500.0);
+    rig.screen.event(Event::PointerMoved(at));
+    for n in 1..=3 {
+        for _ in 0..8 {
+            rig.screen.event(Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: vec2(0.0, -70.0),
+                source: egui::MouseWheelSource::Wheel,
+                phase: TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            });
+            rig.settle();
+        }
+        rig.shot(&format!("a{n}-cheat-sheet"));
+    }
+    rig.key(Modifiers::NONE, Key::Escape);
+    assert!(!rig.has("Good habits"));
+    rig.write(" More dust.");
+    assert!(rig.manuscript("Sheet").ends_with("Dust. More dust.\n"));
+}
+
+#[test]
+fn slides_show_what_each_book_format_is_for() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Slides");
+    rig.write("Dust.");
+    rig.key(Modifiers::NONE, Key::F1);
+    for n in 1..=7 {
+        assert!(rig.has(&format!("{n} of 7")));
+        rig.shot(&format!("b{n}-slide"));
+        if n < 4 {
+            rig.click("Next");
+        } else {
+            rig.key(Modifiers::NONE, Key::ArrowRight);
+        }
+    }
+    rig.key(Modifiers::NONE, Key::ArrowLeft);
+    assert!(rig.has("6 of 7"));
+    // Neither the arrows nor stray typing reach the page underneath.
+    rig.write("x");
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.write(" Then rain.");
+    assert!(rig.manuscript("Slides").ends_with("Dust. Then rain.\n"));
+}
+
+#[test]
 fn notes_keep_what_is_written_in_them() {
     let mut rig = Rig::new();
     rig.start("Book", "Farm");
@@ -330,4 +436,17 @@ fn a_small_window_still_works() {
     assert!(rig.manuscript("Small").contains("INT. ROOM - DAY"));
     rig.key(CTRL, Key::Comma);
     rig.shot("71-small-preferences");
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.click("Cheat sheet");
+    rig.shot("72-small-cheat-sheet");
+    rig.click("‹  Projects");
+    rig.click("Help");
+    rig.shot("73-small-help");
+    rig.click("Done");
+    rig.click("New project");
+    rig.click("Book");
+    rig.write("Small book");
+    rig.click("Create");
+    rig.click("Formatting");
+    rig.shot("74-small-slides");
 }

@@ -12,6 +12,7 @@ It is a native desktop application written in Rust, with South African English s
 - **Outline.** Jump between chapters or scenes, and drag them into a new order.
 - **Characters, places and notes** beside the page. Character names complete themselves in scripts and are never marked as misspelt.
 - **Focus mode** hides everything but the page and fades all but the current paragraph.
+- **Guides**: Help on the first screen, a screenplay cheat sheet that stays open while you write, and slides showing what each book format is for.
 - **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books).
 - **Six colour schemes**: Old paper, Linen and Mist; Warm black, Charcoal and Midnight.
 - **Any installed font**, with Courier Prime for scripts and EB Garamond for books to start with.
@@ -40,6 +41,7 @@ The finished program is `target/release/scrypted.exe`. It needs no other files, 
 | Ctrl+\ | Show or hide the sidebar |
 | Ctrl+, | Preferences |
 | Ctrl++, Ctrl+-, Ctrl+0 | Page size on screen |
+| F1 | Help, the cheat sheet or the formatting slides |
 | F11, Esc | Enter, leave focus mode |
 
 Right-click an underlined word for suggestions, and right-click a project for more options.

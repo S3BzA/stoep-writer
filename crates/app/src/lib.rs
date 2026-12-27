@@ -3,6 +3,7 @@
 
 pub mod app;
 mod canvas;
+mod guides;
 mod library;
 mod preferences;
 mod settings;

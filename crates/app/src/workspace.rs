@@ -20,6 +20,7 @@ use scrypted_core::proof::{Proofer, name_words};
 
 use crate::app::Common;
 use crate::canvas::{Ask, Canvas, Sheet, View};
+use crate::guides;
 use crate::library::page_choices;
 use crate::theme::serif;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
@@ -70,6 +71,8 @@ pub struct Workspace {
     naming: bool,
     details: bool,
     exporting: bool,
+    /// The cheat sheet or the slides, and which slide.
+    guide: Option<usize>,
     find: Option<Find>,
 }
 
@@ -104,6 +107,7 @@ impl Workspace {
             naming: false,
             details: false,
             exporting: false,
+            guide: None,
             find: None,
             project,
             editor,
@@ -302,6 +306,7 @@ impl Workspace {
 
         self.details_dialog(&ctx, common);
         self.export_dialog(&ctx, common);
+        self.show_guide(&ctx, common);
         self.background(&ctx, common);
         leave && self.save_and_tell(common)
     }
@@ -352,9 +357,18 @@ impl Workspace {
             common.set_focus(ctx, !common.focus);
             self.canvas.reveal(true);
         }
+        if pressed(Modifiers::NONE, Key::F1) {
+            self.toggle_guide();
+        }
+        if self.medium() == Medium::Novel
+            && let Some(slide) = &mut self.guide
+        {
+            guides::turn_slides(ctx, slide);
+        }
         // Esc first closes what is open on top, then leaves focus mode.
         let busy = self.details
             || self.exporting
+            || self.guide.is_some()
             || common.preferences_open
             || egui::Popup::is_any_open(ctx);
         if !busy && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -376,6 +390,8 @@ impl Workspace {
             if toggle.clicked() {
                 common.settings.sidebar = !common.settings.sidebar;
             }
+            let left = toggle.rect.right();
+            let mut right = left;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if quiet(ui, "Preferences").clicked() {
                     common.preferences_open = !common.preferences_open;
@@ -387,12 +403,23 @@ impl Workspace {
                     common.set_focus(ui.ctx(), true);
                     self.canvas.reveal(true);
                 }
+                let guide = quiet(ui, guides::name(self.medium()));
+                right = guide.rect.left();
+                if guide.on_hover_text("What each kind of paragraph is for (F1)").clicked() {
+                    self.toggle_guide();
+                }
             });
-            // The title sits in the middle of the window, whatever is beside it.
+            // The title sits in the middle of the window, or between the
+            // buttons when there is no room for that.
             let bar = ui.max_rect();
             let name = RichText::new(self.project.meta.display_title()).font(serif(18.0));
-            let width = (bar.width() - 520.0).clamp(80.0, 420.0);
-            let spot = Rect::from_center_size(bar.center(), vec2(width, bar.height()));
+            let (left, right) = (left + 8.0, right - 8.0);
+            let half = (bar.center().x - left).min(right - bar.center().x);
+            let spot = if half >= 90.0 {
+                Rect::from_center_size(bar.center(), vec2(2.0 * half.min(210.0), bar.height()))
+            } else {
+                Rect::from_x_y_ranges(left..=right.max(left + 40.0), bar.y_range())
+            };
             let button = Button::new(name).frame_when_inactive(false).truncate();
             if ui.place(spot, button).on_hover_text("Title page, format and target").clicked() {
                 self.details = true;
@@ -971,6 +998,27 @@ impl Workspace {
         if close {
             self.exporting = false;
             self.canvas.reveal(false);
+        }
+    }
+
+    fn toggle_guide(&mut self) {
+        self.guide = if self.guide.is_some() { None } else { Some(0) };
+        self.canvas.reveal(false);
+    }
+
+    fn show_guide(&mut self, ctx: &Context, common: &Common) {
+        let Some(slide) = &mut self.guide else { return };
+        let open = match self.project.meta.medium {
+            // The cheat sheet stays beside the page. Esc closes it.
+            Medium::Screenplay => {
+                guides::cheat_sheet(ctx, common)
+                    && !(ctx.input(|i| i.key_pressed(Key::Escape))
+                        && !egui::Popup::is_any_open(ctx))
+            }
+            Medium::Novel => guides::book_slides(ctx, common, slide),
+        };
+        if !open {
+            self.toggle_guide();
         }
     }
 

@@ -11,6 +11,7 @@ use scrypted_core::model::Medium;
 use scrypted_core::project::{Entry, Library, Meta};
 
 use crate::app::Common;
+use crate::guides;
 use crate::theme::serif;
 use crate::widgets::{choices, count, dialog, field, primary, quiet, row, title};
 
@@ -21,6 +22,8 @@ pub struct LibraryScreen {
     search: String,
     draft: Option<Meta>,
     deleting: Option<Entry>,
+    /// Help is open, at this topic.
+    help: Option<usize>,
 }
 
 pub enum Go {
@@ -30,7 +33,13 @@ pub enum Go {
 
 impl LibraryScreen {
     pub fn new(library: &Library) -> Self {
-        Self { entries: library.list(), search: String::new(), draft: None, deleting: None }
+        Self {
+            entries: library.list(),
+            search: String::new(),
+            draft: None,
+            deleting: None,
+            help: None,
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui, common: &mut Common) -> Option<Go> {
@@ -45,6 +54,9 @@ impl LibraryScreen {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if quiet(ui, "Preferences").clicked() {
                             common.preferences_open = true;
+                        }
+                        if quiet(ui, "Help").on_hover_text("F1").clicked() {
+                            self.help = Some(0);
                         }
                         if !self.entries.is_empty() {
                             if primary(ui, &p, "New project").clicked() {
@@ -71,6 +83,14 @@ impl LibraryScreen {
             go = Some(Go::Create(meta));
         }
         self.confirm_delete(ui.ctx(), common);
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.help = if self.help.is_some() { None } else { Some(0) };
+        }
+        if let Some(topic) = &mut self.help
+            && !guides::help(ui.ctx(), common, topic)
+        {
+            self.help = None;
+        }
         go
     }
 
