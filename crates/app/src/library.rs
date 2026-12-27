@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use chrono::NaiveDate;
 use eframe::egui::{
     self, Align2, CornerRadius, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke,
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use stoep_core::layout::{BookFormat, Paper};
 use stoep_core::model::Medium;
-use stoep_core::project::{Entry, Library, Meta};
+use stoep_core::project::{COPIES_KEPT, Entry, Library, Meta};
 
 use crate::app::Common;
 use crate::frame;
@@ -31,6 +32,10 @@ pub struct LibraryScreen {
     search: String,
     draft: Option<Meta>,
     deleting: Option<Entry>,
+    /// A damaged project, and what to do about it.
+    mending: Option<Entry>,
+    /// The project whose safety copies are showing.
+    copies: Option<(Entry, Vec<(NaiveDate, Entry)>)>,
     /// Help is open, at this topic.
     help: Option<usize>,
     /// What has been typed on the very first screen.
@@ -50,6 +55,8 @@ impl LibraryScreen {
             search: String::new(),
             draft: None,
             deleting: None,
+            mending: None,
+            copies: None,
             help: None,
             name: None,
         }
@@ -118,6 +125,8 @@ impl LibraryScreen {
             go = Some(Go::Create(meta));
         }
         self.confirm_delete(ui.ctx(), common);
+        self.mend(ui.ctx(), common);
+        self.safety_copies(ui.ctx(), common);
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
             self.help = if self.help.is_some() { None } else { Some(0) };
         }
@@ -206,29 +215,34 @@ impl LibraryScreen {
                     }
                     shown += 1;
                     let card = card(ui, common, entry);
-                    if card.clicked() {
-                        go = Some(Go::Open(entry.dir.clone()));
-                    }
+                    let mut open = card.clicked();
                     card.context_menu(|ui| {
-                        if ui.button("Open").clicked() {
-                            go = Some(Go::Open(entry.dir.clone()));
-                        }
+                        open |=
+                            ui.button(if entry.is_damaged { "Repair…" } else { "Open" }).clicked();
                         if ui.button("Show in folder").clicked()
                             && let Err(e) = open::that_detached(&entry.dir)
                         {
                             common.fail(format!("Could not open the folder: {e}"));
                         }
-                        if ui.button("Duplicate").clicked() {
+                        if !entry.is_damaged && ui.button("Duplicate").clicked() {
                             match common.library.duplicate(entry) {
                                 Ok(()) => refresh = true,
                                 Err(e) => common.fail(format!("Could not duplicate it: {e:#}")),
                             }
+                        }
+                        if ui.button("Safety copies…").clicked() {
+                            self.copies = Some((entry.clone(), entry.safety_copies()));
                         }
                         ui.separator();
                         if ui.button("Move to recycle bin…").clicked() {
                             self.deleting = Some(entry.clone());
                         }
                     });
+                    if open && entry.is_damaged {
+                        self.mending = Some(entry.clone());
+                    } else if open {
+                        go = Some(Go::Open(entry.dir.clone()));
+                    }
                 }
                 if shown == 0 {
                     ui.weak("No project has that name.");
@@ -294,6 +308,85 @@ impl LibraryScreen {
             self.draft = None;
         }
         created
+    }
+
+    fn mend(&mut self, ctx: &egui::Context, common: &mut Common) {
+        let Some(entry) = self.mending.clone() else { return };
+        let mut close = false;
+        close |= dialog(ctx, "mend-project", "This project needs a repair", 420.0, |ui| {
+            ui.label(format!(
+                "The file with the details of “{}”, such as its title and author, is damaged or \
+                 missing. Your writing is kept in another file, which this leaves alone.",
+                entry.meta.display_title()
+            ));
+            ui.add_space(6.0);
+            ui.label(
+                "Repairing it restores the details that can still be read. Check the rest \
+                 afterwards by clicking the title at the top of the project.",
+            );
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                if primary(ui, &common.palette, "Repair").clicked() {
+                    match common.library.repair(&entry) {
+                        Ok(()) => common.say("Repaired. You can open it again."),
+                        Err(e) => common.fail(format!("Could not repair it: {e:#}")),
+                    }
+                    self.entries = common.library.list();
+                    close = true;
+                }
+                if ui.button("Show in folder").clicked() {
+                    let _ = open::that_detached(&entry.dir);
+                }
+                close |= quiet(ui, "Not now").clicked();
+            });
+        });
+        if close {
+            self.mending = None;
+        }
+    }
+
+    fn safety_copies(&mut self, ctx: &egui::Context, common: &mut Common) {
+        let Some((entry, copies)) = &self.copies else { return };
+        let (mut close, mut back) = (false, None);
+        close |= dialog(ctx, "safety-copies", "Safety copies", 460.0, |ui| {
+            ui.label(format!(
+                "Each day, before your first change, Stoep Writer keeps a copy of “{}” as it was. \
+                 The last {COPIES_KEPT} are here.",
+                entry.meta.display_title()
+            ));
+            ui.add_space(4.0);
+            ui.weak("Bringing one back adds it as a separate project. This one stays as it is.");
+            ui.add_space(10.0);
+            if copies.is_empty() {
+                ui.label("There are none yet.");
+            }
+            let room = (ctx.content_rect().height() - 300.0).clamp(80.0, 320.0);
+            ScrollArea::vertical().max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+                for (day, copy) in copies {
+                    row(ui, &day.format("%A, %-d %B %Y").to_string(), |ui| {
+                        ui.add_space(12.0);
+                        if ui.button("Bring back").clicked() {
+                            back = Some(common.library.bring_back(*day, copy));
+                        }
+                        ui.weak(length(&copy.meta));
+                    });
+                }
+            });
+            ui.add_space(14.0);
+            close |= quiet(ui, "Done").clicked();
+        });
+        match back {
+            Some(Ok(title)) => {
+                common.say(format!("Added “{title}” to your projects"));
+                self.entries = common.library.list();
+                close = true;
+            }
+            Some(Err(e)) => common.fail(format!("Could not bring it back: {e:#}")),
+            None => {}
+        }
+        if close {
+            self.copies = None;
+        }
     }
 
     fn confirm_delete(&mut self, ctx: &egui::Context, common: &mut Common) {
@@ -441,16 +534,23 @@ fn card(ui: &mut Ui, common: &Common, entry: &Entry) -> egui::Response {
     let galley = painter.layout_job(job);
     painter.galley(inner.min, galley, p.ink);
     let small = egui::FontId::proportional(12.0);
-    let length = match (meta.medium, meta.words) {
+    let (about, colour) = if entry.is_damaged {
+        ("Needs a repair  ·  Click to see more".to_owned(), p.spelling)
+    } else {
+        (format!("{}  ·  {}", meta.medium.label(), length(meta)), p.faint)
+    };
+    let base = inner.left_bottom();
+    painter.text(base - vec2(0.0, 17.0), Align2::LEFT_BOTTOM, about, small.clone(), colour);
+    painter.text(base, Align2::LEFT_BOTTOM, ago(entry.modified), small, p.faint);
+    response.on_hover_text(RichText::new("Right-click for more").small())
+}
+
+fn length(meta: &Meta) -> String {
+    match (meta.medium, meta.words) {
         (_, 0) => "Nothing written yet".to_owned(),
         (Medium::Screenplay, _) => count(meta.pages, "page", "pages"),
         (Medium::Novel | Medium::Prose, n) => count(n, "word", "words"),
-    };
-    let about = format!("{}  ·  {length}", meta.medium.label());
-    let base = inner.left_bottom();
-    painter.text(base - vec2(0.0, 17.0), Align2::LEFT_BOTTOM, about, small.clone(), p.faint);
-    painter.text(base, Align2::LEFT_BOTTOM, ago(entry.modified), small, p.faint);
-    response.on_hover_text(RichText::new("Right-click for more").small())
+    }
 }
 
 fn ago(time: SystemTime) -> String {

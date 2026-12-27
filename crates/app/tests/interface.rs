@@ -675,6 +675,7 @@ fn help_explains_saving_and_the_rest() {
     rig.click("Help");
     assert!(rig.has("It saves by itself"));
     assert!(rig.has(concat!("Version ", env!("CARGO_PKG_VERSION"))));
+    assert!(rig.has("Get the latest") && rig.has("Report a problem"));
     for (n, topic) in [
         "Saving",
         "Formatting",
@@ -954,6 +955,67 @@ fn a_new_project_says_where_it_goes_and_the_folder_can_change() {
     rig.screen.state_mut().change_library(other.join("First"));
     rig.settle();
     assert!(rig.has("belongs to a project"));
+}
+
+#[test]
+fn a_damaged_project_is_listed_and_repaired() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Karoo");
+    rig.write("Dust.");
+    rig.click("‹  Projects");
+    std::fs::write(rig.folder("Karoo").join("project.toml"), "title = \"Kar").unwrap();
+    let mut rig = rig.restart();
+    rig.shot("d0-damaged");
+    rig.click("Karoo");
+    assert!(rig.has("needs a repair") && rig.has("Your writing is kept in another file"));
+    rig.shot("d1-repair");
+    rig.click("Repair");
+    rig.click("Karoo");
+    rig.write(" Then rain.");
+    assert!(rig.manuscript("Karoo").ends_with("Dust. Then rain.\n"));
+}
+
+#[test]
+fn safety_copies_bring_back_what_was_lost() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Karoo");
+    rig.write("Dust and more dust.");
+    rig.click("‹  Projects");
+    let mut rig = rig.restart();
+    rig.click("Karoo");
+    rig.key(CTRL, Key::A);
+    rig.key(Modifiers::NONE, Key::Delete);
+    assert!(!rig.manuscript("Karoo").contains("Dust"));
+    rig.click("‹  Projects");
+    rig.screen.get_by_label("Karoo").click_secondary();
+    rig.settle();
+    rig.click("Safety copies…");
+    assert!(rig.has("The last 14 are here"));
+    rig.shot("d2-safety-copies");
+    rig.click("Bring back");
+    let title = format!("Karoo ({})", chrono::Local::now().format("%-d %B"));
+    assert!(rig.has(&title));
+    rig.settle();
+    assert!(rig.manuscript(&title).contains("Dust and more dust."));
+    assert!(!rig.manuscript("Karoo").contains("Dust"));
+}
+
+#[test]
+fn a_project_opens_in_one_window_only() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Karoo");
+    let elsewhere = App::new(Places::inside(rig.home.path().to_owned()));
+    let mut other = Harness::builder()
+        .with_size(vec2(1240.0, 860.0))
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), elsewhere);
+    other.run_steps(4);
+    other.get_by_label("Karoo").click();
+    other.run_steps(5);
+    assert!(other.query_by_label_contains("open in another window").is_some());
+    rig.click("‹  Projects");
+    other.get_by_label("Karoo").click();
+    other.run_steps(5);
+    assert!(other.query_by_label("Export").is_some());
 }
 
 #[test]

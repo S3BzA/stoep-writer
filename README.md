@@ -1,37 +1,66 @@
+<img src="assets/icon.png" width="96" alt="">
+
 # Stoep Writer
 
-A quiet place to write novels, screenplays, poetry and prose. You write; Stoep Writer sets the page.
+A quiet place to write books, screenplays, poetry and prose, with South African English built in. Free for Windows.
 
 A *stoep* is the veranda at the front of a South African house, where people sit and tell stories.
 
-It is a native desktop application written in Rust, with South African English spelling and grammar built in. Nothing you write leaves your computer.
+**[Download the latest version](https://github.com/S3BzA/stoep-writer/releases/latest)**
+
+![A novel in Stoep Writer, with its chapters listed beside the page](pictures/book.png)
+
+You write, and Stoep Writer sets the page. It works without the internet, without an account, and nothing you write leaves your computer.
+
+## Getting started
+
+You need a 64-bit computer with Windows 10 or 11. There is nothing to install.
+
+1. On the [download page](https://github.com/S3BzA/stoep-writer/releases/latest), under **Assets**, click the file that ends in `windows-x64.zip`.
+2. Open your Downloads folder, right-click the file and choose **Extract All**.
+3. Open the new folder and double-click **stoep-writer**.
+
+To find it easily later, right-click it on the taskbar while it is open and choose **Pin to taskbar**.
+
+### If Windows warns you
+
+The first time, Windows may say **“Windows protected your PC”**. It does that for new programs whose maker has not paid for a certificate, and Stoep Writer is one. If you downloaded it from this page, click **More info**, then **Run anyway**.
+
+If Windows blocks it without that choice, Smart App Control is on. Stoep Writer cannot run on that computer for now, and I do not suggest turning that protection off for it.
+
+To be sure that the file is the one published here, compare its SHA-256 checksum with the one beside it on the download page:
+
+```powershell
+Get-FileHash stoep-writer-*-windows-x64.zip
+```
+
+### Newer versions
+
+Stoep Writer never goes online by itself, so it won’t tell you about a new version. Click **Help**, then **Get the latest**, to look for one. Your projects are kept elsewhere, so you can simply replace the old folder.
 
 ## What it does
 
-- **Real pages for every kind of work.** Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Books appear as a standard manuscript or as a paperback. Prose, for poetry and looser pieces, keeps every line and gap just as you type it, wherever on the page you put it.
-- **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, `CUT TO:` moves to the right, and a blank line in a book becomes a scene break. Quotes curl and `--` becomes a dash.
-- **Many projects.** Each has its own card, notes, daily progress and word target.
-- **Outline.** Jump between chapters or scenes, and drag them into a new order.
-- **Characters, places and notes** beside the page. Character names complete themselves in scripts and are never marked as misspelt.
-- **Comments** on any words, as a to-do list for yourself: search them, jump between them, link them to notes and tick them off. They are never exported.
-- **A plan** for each story: a mind map of ideas joined by lines, where your characters, places and notes can stand too.
-- **Focus mode** hides everything but the page and fades all but the current paragraph.
-- **Guides**: Help on the first screen, a screenplay cheat sheet that stays open while you write, and a Formatting Guide for books and prose that shows what each format is for.
-- **Zoom** in and out from the bottom corner.
-- **Your name** greets you on the first screen and is the author of new projects, unless you give one another.
-- **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books and prose).
-- **Fourteen colour schemes**, half light and half dark: quiet ones such as Old paper and Warm black, and shades of green, blue, red and pink. Each has a faint pattern behind the pages to match, such as map contours for dark green, or choose a solid colour.
-- **Any installed font**, with Courier Prime for scripts and EB Garamond for books and prose to start with.
+- **Real pages for every kind of work.** Books look like a paperback or a standard manuscript. Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Prose, for poetry and looser pieces, keeps every line and gap just as you type it.
+- **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, and an empty line in a book becomes a scene break.
+- **South African English.** Spelling and grammar are checked on your own computer, and it knows a *bakkie* from a *koppie*.
+- **Plan your story** as a mind map of ideas, characters and places.
+- **Characters, places and notes** beside the page, and names that complete themselves in scripts.
+- **Comments** to yourself on any words. They are never exported.
+- **An outline** to jump between chapters or scenes, or drag them into a new order.
+- **Safety copies** of each project from the last 14 days that you wrote.
+- **Focus mode** hides everything but the page, and daily goals keep you going.
+- **Guides** for screenplay and book formatting, for when you forget what something is for.
+- **Exports** to PDF, Word, EPUB and Final Draft.
+- **Fourteen colour schemes**, half light and half dark, and any font you have installed.
 
-## Running it
+| | |
+| --- | --- |
+| ![A screenplay on dark blue](pictures/script.png) | ![A poem on dark green](pictures/prose.png) |
+| Screenplays | Poetry and prose |
 
-You need [Rust](https://rustup.rs) 1.95 or later. On Windows you also need the "Desktop development with C++" part of the Visual Studio Build Tools.
+![The first screen, with a card for every project](pictures/first.png)
 
-```
-cargo run --release -p stoep-writer
-```
-
-To build the same package that people download, which runs on any 64-bit Windows 10 or 11 computer, use `tools/package.ps1`. It puts a zip file in `target/package`.
+It cannot open Word, Scrivener or Final Draft files yet. You can paste text into it.
 
 ## Keys
 
@@ -68,20 +97,57 @@ The Long Dry/
   comments.toml         your comments, once there are any
   progress.toml         words written per day
   notes/                one Markdown file for each note
+  Safety copies/        the project as it was before each day's writing
 ```
 
-Work is saved a moment after you stop typing. If another program changes a manuscript while it is open here, Stoep Writer keeps both versions. Deleted projects and notes go to the recycle bin.
+Work is saved a moment after you stop typing. Deleted projects and notes go to the recycle bin. To bring back a safety copy, right-click the project on the first screen.
 
-Set the environment variable `STOEP_HOME` to keep preferences and projects together in one folder, for example on a memory stick.
+Safety copies are on the same computer, so please also keep a backup of the whole folder somewhere else.
 
-## Working on it
+## Questions and problems
+
+Please [report a problem](https://github.com/S3BzA/stoep-writer/issues) with what you did, what happened and your version, which is at the bottom of **Help**. Don’t include anything you have written that you want to keep private, since anyone can read these reports.
+
+Ideas are welcome there too. This is a personal project, so I don’t accept code.
+
+## Licence
+
+Stoep Writer is free to use, and everything you write with it is yours. It is not open source: please don't copy, change, share or sell the application or its code. To share it, link to this page. The full terms are in [LICENSE.md](LICENSE.md).
+
+## Credits
+
+- [Courier Prime](https://quoteunquoteapps.com/courierprime/) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12), both under the SIL Open Font License.
+- The South African English dictionary from [LibreOffice](https://github.com/LibreOffice/dictionaries/tree/master/en), under the LGPL 2.1. See its README in `assets/dictionaries`.
+- Grammar checking by [Harper](https://writewithharper.com), under the Apache License 2.0.
+
+The full list, with every licence, is in [THIRD_PARTY_LICENCES.txt](THIRD_PARTY_LICENCES.txt).
+
+---
+
+# How it is made
+
+The rest is about the code, which is here for anyone who is curious.
+
+## Building it
+
+You need [Rust](https://rustup.rs) 1.95 or later, and the "Desktop development with C++" part of the Visual Studio Build Tools.
+
+```
+cargo run --release -p stoep-writer
+```
+
+To build the same package that people download, use `tools/package.ps1`. It puts a zip file in `target/package`.
+
+Set the environment variable `STOEP_HOME` to keep preferences and projects together in another folder, for testing or on a memory stick.
+
+## Finding your way
 
 | Part | Holds |
 | --- | --- |
 | `crates/core` | Text model, editing, page layout, proofreading, files and exports. Knows nothing about windows. |
 | `crates/app` | The interface, drawn with [egui](https://github.com/emilk/egui). |
-| `assets` | Bundled fonts and dictionary. |
-| `tools` | Packaging, and the list of licences. |
+| `assets` | Icon, bundled fonts and dictionary. |
+| `tools` | Packaging, the icon, and the list of licences. |
 
 ```
 cargo test
@@ -105,17 +171,3 @@ Versions are `major.minor.patch`: raise the last number for fixes and the middle
 4. GitHub tests it, builds it and drafts a release. Read the draft on the releases page, then publish it.
 
 The compiler and libraries are pinned in `.github/workflows/build.yml` and `Cargo.lock`, so building the same tag again gives the same program, until GitHub updates the Microsoft linker on its Windows machines.
-
-## Credits
-
-- [Courier Prime](https://quoteunquoteapps.com/courierprime/) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12), both under the SIL Open Font License.
-- The South African English dictionary from [LibreOffice](https://github.com/LibreOffice/dictionaries/tree/master/en), under the LGPL 2.1. See its README in `assets/dictionaries`.
-- Grammar checking by [Harper](https://writewithharper.com), under the Apache License 2.0.
-
-The full list, with every licence, is in [THIRD_PARTY_LICENCES.txt](THIRD_PARTY_LICENCES.txt).
-
-## Licence
-
-Stoep Writer is free to use, and everything you write with it is yours. It is not open source: please don't copy, change, share or sell the application or its code. To share it, link to this page. The full terms are in [LICENSE.md](LICENSE.md).
-
-This is a personal project, and contributions are not accepted.

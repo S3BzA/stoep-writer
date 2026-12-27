@@ -6,6 +6,7 @@ members = ["crates/core", "crates/app"]
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
+repository = "https://github.com/S3BzA/stoep-writer"
 
 # Dictionary parsing, grammar and text shaping are painfully slow unoptimised,
 # so dependencies are optimised even in development builds.

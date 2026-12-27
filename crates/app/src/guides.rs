@@ -626,9 +626,15 @@ const TOPICS: [Topic; 9] = [
             ),
             ("Deleting is reversible.", "Deleted projects and notes go to the recycle bin."),
             (
-                "Keep a backup.",
-                "Stoep Writer doesn’t keep old versions, and it forgets what can be undone when you \
-                 close a project. Copy the folder below somewhere safe now and then.",
+                "There are safety copies.",
+                "Each day, before your first change to a project, Stoep Writer keeps a copy of it \
+                 as it was, for the last 14 days that you wrote. To bring one back, right-click \
+                 the project on the first screen and choose Safety copies.",
+            ),
+            (
+                "Keep a backup too.",
+                "Safety copies are in the same folder as the project, so they are lost along with \
+                 the computer. Now and then, copy the folder below to somewhere else.",
             ),
         ],
     },
@@ -866,7 +872,18 @@ pub fn help(ctx: &Context, common: &Common, at: &mut usize) -> bool {
         ui.horizontal(|ui| {
             close |= primary(ui, &p, "Done").clicked();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
                 ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
+                ui.hyperlink_to(
+                    "Get the latest",
+                    concat!(env!("CARGO_PKG_REPOSITORY"), "/releases"),
+                )
+                .on_hover_text("Opens the download page in your browser");
+                ui.hyperlink_to(
+                    "Report a problem",
+                    concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"),
+                )
+                .on_hover_text("Opens in your browser");
             });
         });
     });

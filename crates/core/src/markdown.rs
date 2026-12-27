@@ -77,6 +77,11 @@ fn write_lines(blocks: &[Block]) -> String {
     out
 }
 
+/// Whether a file was written by [`write_lines`]. Books have no such lines.
+pub fn is_prose(text: &str) -> bool {
+    text.lines().any(|l| l.ends_with("  ") || l.starts_with(CENTRED) || l.starts_with(RIGHT))
+}
+
 pub fn read_prose(text: &str) -> Document {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let text = text.strip_suffix('\n').unwrap_or(&text);

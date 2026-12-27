@@ -8,10 +8,13 @@
 //!   plan.toml               the mind map, once there is one
 //!   comments.toml           what to come back to in the text, once there is any
 //!   progress.toml           words written per day
+//!   Safety copies/          the project as it was before each day's writing
 //! ```
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, DirEntry, File, TryLockError};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -33,6 +36,10 @@ const META: &str = "project.toml";
 const PROGRESS: &str = "progress.toml";
 const PLAN: &str = "plan.toml";
 const COMMENTS: &str = "comments.toml";
+const NOTES: &str = "notes";
+const COPIES: &str = "Safety copies";
+/// How many days of safety copies there are at most.
+pub const COPIES_KEPT: usize = 14;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
@@ -97,10 +104,14 @@ impl Meta {
     }
 
     fn manuscript(&self) -> &'static str {
-        match self.medium {
-            Medium::Screenplay => "manuscript.fountain",
-            Medium::Novel | Medium::Prose => "manuscript.md",
-        }
+        manuscript(self.medium)
+    }
+}
+
+fn manuscript(medium: Medium) -> &'static str {
+    match medium {
+        Medium::Screenplay => "manuscript.fountain",
+        Medium::Novel | Medium::Prose => "manuscript.md",
     }
 }
 
@@ -110,6 +121,126 @@ pub struct Entry {
     pub dir: PathBuf,
     pub meta: Meta,
     pub modified: SystemTime,
+    /// The file with its details cannot be read. What is in `meta` was guessed
+    /// from the rest, and it has to be repaired before it can be opened.
+    pub is_damaged: bool,
+}
+
+impl Entry {
+    /// `None` for folders that are not projects.
+    fn read(dir: PathBuf) -> Option<Self> {
+        let details = fs::read_to_string(dir.join(META)).ok();
+        let details: Option<Meta> = details.and_then(|text| toml::from_str(&text).ok());
+        let is_damaged = details.is_none();
+        let meta = match details {
+            Some(meta) => meta,
+            None => salvage(&dir)?,
+        };
+        let modified = [meta.manuscript(), META]
+            .iter()
+            .filter_map(|f| fs::metadata(dir.join(f)).ok()?.modified().ok())
+            .next()
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        Some(Self { dir, meta, modified, is_damaged })
+    }
+
+    /// The project as it was before each day's writing, latest first.
+    pub fn safety_copies(&self) -> Vec<(NaiveDate, Self)> {
+        let days = days_kept(&self.dir).into_iter();
+        days.filter_map(|(day, dir)| Some((day, Self::read(dir)?))).collect()
+    }
+}
+
+/// What can still be told about a project whose details are damaged or gone.
+/// `None` if nothing says that the folder is one.
+fn salvage(dir: &Path) -> Option<Meta> {
+    let is_script = dir.join(manuscript(Medium::Screenplay)).is_file();
+    let text = dir.join(manuscript(Medium::Novel));
+    if !(is_script || text.is_file() || dir.join(META).is_file()) {
+        return None;
+    }
+    let damaged = fs::read(dir.join(META)).unwrap_or_default();
+    let damaged = String::from_utf8_lossy(&damaged);
+    // Each detail has a line to itself, so those that are whole still count.
+    let mut details = toml::Table::new();
+    for line in damaged.lines() {
+        details.extend(toml::from_str::<toml::Table>(line).unwrap_or_default());
+    }
+    let medium = details.get("medium").and_then(|m| m.clone().try_into().ok());
+    let medium = medium.unwrap_or_else(|| {
+        if is_script {
+            Medium::Screenplay
+        } else if fs::read_to_string(text).is_ok_and(|text| markdown::is_prose(&text)) {
+            Medium::Prose
+        } else {
+            Medium::Novel
+        }
+    });
+    let title = dir.file_name().unwrap_or_default().to_string_lossy();
+    let mut meta = Meta::new(&title, "", medium);
+    for (name, value) in details {
+        let mut table = toml::Table::try_from(&meta).ok()?;
+        table.insert(name, value);
+        // One that makes no sense is left as it usually is.
+        meta = table.try_into().unwrap_or(meta);
+    }
+    Some(meta)
+}
+
+fn days_kept(dir: &Path) -> Vec<(NaiveDate, PathBuf)> {
+    let Ok(dirs) = fs::read_dir(dir.join(COPIES)) else { return Vec::new() };
+    let mut days: Vec<_> = dirs
+        .flatten()
+        .filter_map(|d| Some((d.file_name().to_str()?.parse().ok()?, d.path())))
+        .collect();
+    days.sort_by_key(|(day, _)| std::cmp::Reverse(*day));
+    days
+}
+
+/// Copies a project as it is on disk into its own safety copies.
+fn keep_copy(dir: &Path, day: NaiveDate) -> Result<()> {
+    let copy = dir.join(COPIES).join(day.to_string());
+    if copy.exists() {
+        return Ok(());
+    }
+    // Under another name until it is whole.
+    let unfinished = dir.join(COPIES).join("unfinished");
+    if unfinished.exists() {
+        fs::remove_dir_all(&unfinished)?;
+    }
+    fs::create_dir_all(&unfinished)?;
+    let scripts = [Medium::Novel, Medium::Screenplay].map(manuscript);
+    for name in [META, PLAN, COMMENTS, PROGRESS].iter().chain(&scripts) {
+        if dir.join(name).is_file() {
+            fs::copy(dir.join(name), unfinished.join(name))?;
+        }
+    }
+    if dir.join(NOTES).is_dir() {
+        copy_dir(&dir.join(NOTES), &unfinished.join(NOTES))?;
+    }
+    fs::rename(&unfinished, copy)?;
+    for (_, old) in days_kept(dir).into_iter().skip(COPIES_KEPT) {
+        fs::remove_dir_all(old)?;
+    }
+    Ok(())
+}
+
+/// Takes a project for this window. Fails if another window has it open, since
+/// each would keep overwriting what the other saved.
+fn claim(dir: &Path) -> Result<Option<File>> {
+    // Not in the project itself, where it would be copied and synchronised.
+    let claims = std::env::temp_dir().join("Stoep Writer");
+    let mut hasher = DefaultHasher::new();
+    dir.canonicalize().unwrap_or_else(|_| dir.to_owned()).hash(&mut hasher);
+    let name = format!("{:016x}.open", hasher.finish());
+    let file = fs::create_dir_all(&claims).and_then(|()| File::create(claims.join(name)));
+    // A computer that cannot do this should not keep anybody from writing.
+    let Ok(file) = file else { return Ok(None) };
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => bail!("it is open in another window of Stoep Writer"),
+        Err(TryLockError::Error(_)) => Ok(None),
+    }
 }
 
 /// The folder that holds all of a writer's projects.
@@ -126,19 +257,8 @@ impl Library {
     /// Every project, most recently written first.
     pub fn list(&self) -> Vec<Entry> {
         let Ok(dirs) = fs::read_dir(&self.root) else { return Vec::new() };
-        let mut entries: Vec<Entry> = dirs
-            .flatten()
-            .filter_map(|dir| {
-                let dir = dir.path();
-                let meta: Meta = toml::from_str(&fs::read_to_string(dir.join(META)).ok()?).ok()?;
-                let modified = [meta.manuscript(), META]
-                    .iter()
-                    .filter_map(|f| fs::metadata(dir.join(f)).ok()?.modified().ok())
-                    .next()
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                Some(Entry { dir, meta, modified })
-            })
-            .collect();
+        let mut entries: Vec<Entry> =
+            dirs.flatten().filter_map(|dir| Entry::read(dir.path())).collect();
         entries.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
         entries
     }
@@ -174,6 +294,8 @@ impl Library {
             comments_on_disk: None,
             progress: Progress::default(),
             on_disk: None,
+            copied: None,
+            _claim: None,
         };
         project.save_meta()?;
         project.save_document(&Document::new(project.meta.medium))?;
@@ -181,11 +303,42 @@ impl Library {
     }
 
     pub fn duplicate(&self, entry: &Entry) -> Result<()> {
-        let title = format!("{} (copy)", entry.meta.display_title());
-        let dir = unused(&self.root, &safe_name(&title), "");
-        copy_dir(&entry.dir, &dir)?;
+        self.add_copy(entry, format!("{} (copy)", entry.meta.display_title()))
+    }
+
+    /// Adds a safety copy as a project of its own, so that it replaces nothing.
+    /// Returns what it is called.
+    pub fn bring_back(&self, day: NaiveDate, copy: &Entry) -> Result<String> {
+        let title = format!("{} ({})", copy.meta.display_title(), day.format("%-d %B"));
+        self.add_copy(copy, title.clone())?;
+        Ok(title)
+    }
+
+    fn add_copy(&self, entry: &Entry, title: String) -> Result<()> {
+        let dir = self.folder_for(&title);
+        fs::create_dir_all(&dir)?;
+        for item in fs::read_dir(&entry.dir)?.flatten().filter(|i| i.file_name() != COPIES) {
+            copy_item(&item, &dir)?;
+        }
         let meta = Meta { title, ..entry.meta.clone() };
         write_atomic(&dir.join(META), toml::to_string_pretty(&meta)?.as_bytes())
+    }
+
+    /// Writes the details of a damaged project anew from what is left of them.
+    /// The damaged file is kept.
+    pub fn repair(&self, entry: &Entry) -> Result<()> {
+        let path = entry.dir.join(META);
+        // One that is out of reach for now may well be whole.
+        if let Err(e) = fs::read(&path)
+            && e.kind() != ErrorKind::NotFound
+        {
+            return Err(e).with_context(|| format!("could not read {}", path.display()));
+        }
+        let meta = salvage(&entry.dir).context("nothing is left of it")?;
+        if path.exists() {
+            fs::rename(&path, unused(&entry.dir, "project (damaged)", ".toml"))?;
+        }
+        write_atomic(&path, toml::to_string_pretty(&meta)?.as_bytes())
     }
 
     /// Moves a project to the recycle bin, from where it can be restored.
@@ -193,6 +346,7 @@ impl Library {
         if entry.dir.parent() != Some(self.root.as_path()) {
             bail!("that project is not in this library");
         }
+        claim(&entry.dir)?;
         trash::delete(&entry.dir).context("could not move the project to the recycle bin")
     }
 }
@@ -203,6 +357,7 @@ pub fn is_in_project(folder: &Path) -> bool {
 }
 
 fn move_project(dir: &Path, to: &Path) -> Result<()> {
+    claim(dir)?;
     fs::create_dir_all(to)?;
     let name = dir.file_name().context("the project has no name")?.to_string_lossy();
     let target = unused(to, &name, "");
@@ -223,15 +378,19 @@ fn move_project(dir: &Path, to: &Path) -> Result<()> {
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
     for item in fs::read_dir(from)? {
-        let item = item?;
-        let target = to.join(item.file_name());
-        if item.file_type()?.is_dir() {
-            copy_dir(&item.path(), &target)?;
-        } else {
-            fs::copy(item.path(), target)?;
-        }
+        copy_item(&item?, to)?;
     }
     Ok(())
+}
+
+fn copy_item(item: &DirEntry, to: &Path) -> Result<()> {
+    let target = to.join(item.file_name());
+    if item.file_type()?.is_dir() {
+        copy_dir(&item.path(), &target)
+    } else {
+        fs::copy(item.path(), target)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -329,6 +488,10 @@ pub struct Project {
     /// The manuscript as we last read or wrote it, to notice other programs
     /// changing it.
     on_disk: Option<String>,
+    /// The last day on which a safety copy was seen to.
+    copied: Option<NaiveDate>,
+    /// Tells other windows that the project is open here.
+    _claim: Option<File>,
 }
 
 /// What happened when saving the manuscript.
@@ -342,6 +505,7 @@ pub enum Saved {
 
 impl Project {
     pub fn open(dir: &Path) -> Result<(Self, Document)> {
+        let claim = claim(dir)?;
         let read = |name: &str| {
             let path = dir.join(name);
             fs::read_to_string(&path).with_context(|| format!("could not read {}", path.display()))
@@ -374,6 +538,8 @@ impl Project {
             comments_on_disk: fs::read_to_string(dir.join(COMMENTS)).ok(),
             progress,
             on_disk: text,
+            copied: None,
+            _claim: claim,
         };
         Ok((project, doc))
     }
@@ -382,8 +548,27 @@ impl Project {
         self.dir.join(self.meta.manuscript())
     }
 
-    pub fn save_document(&mut self, doc: &Document) -> Result<Saved> {
-        let text = match self.meta.medium {
+    /// Before the first change of a day, sets aside how the project was. If
+    /// that fails, it should not keep the change itself from being saved.
+    fn keep_copy(&mut self) {
+        self.keep_copy_on(today());
+    }
+
+    fn keep_copy_on(&mut self, day: NaiveDate) {
+        if self.copied == Some(day) {
+            return;
+        }
+        self.copied = Some(day);
+        // There is no use in keeping a page nobody has written on.
+        let blank = self.text(&Document::new(self.meta.medium));
+        if self.on_disk.as_ref().is_some_and(|text| *text != blank) || !self.notes.is_empty() {
+            let _ = keep_copy(&self.dir, day);
+        }
+    }
+
+    /// What the manuscript file holds.
+    fn text(&self, doc: &Document) -> String {
+        match self.meta.medium {
             Medium::Screenplay => {
                 let title = TitlePage {
                     title: &self.meta.title,
@@ -394,10 +579,15 @@ impl Project {
                 fountain::write(doc, &title)
             }
             Medium::Novel | Medium::Prose => markdown::write(doc),
-        };
+        }
+    }
+
+    pub fn save_document(&mut self, doc: &Document) -> Result<Saved> {
+        let text = self.text(doc);
         if self.on_disk.as_ref() == Some(&text) {
             return Ok(Saved::Unchanged);
         }
+        self.keep_copy();
         let path = self.manuscript_path();
         let mut result = Saved::Written;
         if path.exists() {
@@ -426,7 +616,8 @@ impl Project {
     // ---- Notes -----------------------------------------------------------
 
     pub fn add_note(&mut self, kind: NoteKind, title: &str) -> Result<usize> {
-        let dir = self.dir.join("notes").join(kind.folder());
+        self.keep_copy();
+        let dir = self.dir.join(NOTES).join(kind.folder());
         fs::create_dir_all(&dir)?;
         let path = unused(&dir, &safe_name(title), ".md");
         self.notes.push(Note { kind, title: title.trim().to_owned(), body: String::new(), path });
@@ -435,13 +626,15 @@ impl Project {
         Ok(at)
     }
 
-    pub fn save_note(&self, at: usize) -> Result<()> {
+    pub fn save_note(&mut self, at: usize) -> Result<()> {
+        self.keep_copy();
         let note = &self.notes[at];
         let text = format!("# {}\n\n{}", note.title.replace('\n', " "), note.body);
         write_atomic(&note.path, text.as_bytes())
     }
 
     pub fn delete_note(&mut self, at: usize) -> Result<()> {
+        self.keep_copy();
         trash::delete(&self.notes[at].path)
             .context("could not move the note to the recycle bin")?;
         self.forget_note(at);
@@ -467,7 +660,7 @@ impl Project {
     /// note is given another title.
     pub fn note_key(&self, at: usize) -> String {
         let path = &self.notes[at].path;
-        let inside = path.strip_prefix(self.dir.join("notes")).unwrap_or(path);
+        let inside = path.strip_prefix(self.dir.join(NOTES)).unwrap_or(path);
         inside.to_string_lossy().replace('\\', "/")
     }
 
@@ -476,6 +669,7 @@ impl Project {
     }
 
     pub fn save_plan(&mut self) -> Result<()> {
+        self.keep_copy();
         for i in 0..self.plan.cards.len() {
             let at = self.plan.cards[i].note.as_deref().and_then(|key| self.note_called(key));
             if let Some(at) = at {
@@ -497,6 +691,7 @@ impl Project {
         }
         let text = toml::to_string_pretty(&Comments { comments: self.comments.clone() })?;
         if self.comments_on_disk.as_ref() != Some(&text) {
+            self.keep_copy();
             write_atomic(&self.dir.join(COMMENTS), text.as_bytes())?;
             self.comments_on_disk = Some(text);
         }
@@ -536,7 +731,7 @@ fn read_beside<T: Default + DeserializeOwned>(dir: &Path, name: &str) -> Result<
 fn read_notes(dir: &Path) -> Vec<Note> {
     let mut notes = Vec::new();
     for kind in NoteKind::ALL {
-        let Ok(files) = fs::read_dir(dir.join("notes").join(kind.folder())) else { continue };
+        let Ok(files) = fs::read_dir(dir.join(NOTES).join(kind.folder())) else { continue };
         let mut found: Vec<Note> = files
             .flatten()
             .map(|f| f.path())
@@ -616,6 +811,112 @@ mod tests {
         let project = library.create(Meta::new("X", "", Medium::Novel)).unwrap();
         fs::write(project.manuscript_path(), [0xff, 0xfe, 0x00]).unwrap();
         assert!(Project::open(&project.dir).is_err());
+    }
+
+    #[test]
+    fn a_project_is_open_in_one_window_at_a_time() {
+        let (dir, library) = library();
+        let made = library.create(Meta::new("X", "", Medium::Novel)).unwrap();
+        let open = Project::open(&made.dir).unwrap();
+        let Err(e) = Project::open(&made.dir) else { panic!("it is open already") };
+        assert!(e.to_string().contains("another window"));
+        let entry = library.list().remove(0);
+        assert!(library.delete(&entry).is_err());
+        assert_eq!(library.move_all(&dir.path().join("Y")), (0, vec!["X".to_owned()]));
+        drop(open);
+        Project::open(&made.dir).unwrap();
+        assert_eq!(library.move_all(&dir.path().join("Y")), (1, Vec::new()));
+    }
+
+    #[test]
+    fn damaged_details_are_listed_and_repaired() {
+        let (_dir, library) = library();
+        for medium in [Medium::Novel, Medium::Screenplay, Medium::Prose] {
+            let mut project = library.create(Meta::new("Dust: a story", "T M", medium)).unwrap();
+            let mut ed = Editor::new(Document::new(medium));
+            ed.move_to(ed.end(), false);
+            ed.type_text("INT. KITCHEN - DAY\nHello there.");
+            project.save_document(ed.doc()).unwrap();
+            let path = project.dir.join(META);
+            let whole = fs::read_to_string(&path).unwrap();
+            assert!(library.list().iter().all(|e| !e.is_damaged));
+
+            // Cut off in the middle of a line, as by a power cut.
+            let cut = &whole[..whole.find("title_pages").unwrap() + 8];
+            for (damaged, title, author) in [
+                (Some(cut.as_bytes()), "Dust: a story", "T M"),
+                (Some(&[0; 64][..]), "Dust a story", ""),
+                (None, "Dust a story", ""),
+            ] {
+                match damaged {
+                    Some(bytes) => fs::write(&path, bytes).unwrap(),
+                    None => fs::remove_file(&path).unwrap(),
+                }
+                assert!(Project::open(&project.dir).is_err());
+                let list = library.list();
+                let entry = list.iter().find(|e| e.is_damaged).expect("still listed");
+                library.repair(entry).unwrap();
+                let (again, doc) = Project::open(&project.dir).unwrap();
+                assert_eq!(again.meta, Meta::new(title, author, medium));
+                assert_eq!(&doc, ed.doc());
+            }
+            let kept = fs::read_to_string(project.dir.join("project (damaged).toml"));
+            assert_eq!(kept.unwrap(), cut);
+            fs::remove_dir_all(&project.dir).unwrap();
+        }
+        fs::create_dir_all(library.root.join("Photos")).unwrap();
+        assert!(library.list().is_empty(), "other folders are not projects");
+    }
+
+    #[test]
+    fn a_safety_copy_is_kept_before_each_day() {
+        let (_dir, library) = library();
+        let mut made = library.create(Meta::new("Dust", "", Medium::Novel)).unwrap();
+        let mut ed = Editor::new(Document::new(Medium::Novel));
+        ed.move_to(ed.end(), false);
+        ed.type_text("A whole chapter.");
+        made.save_document(ed.doc()).unwrap();
+        assert!(!made.dir.join(COPIES).exists(), "a new project has nothing to keep");
+        made.add_note(NoteKind::Character, "Thandi").unwrap();
+        made.save_plan().unwrap();
+        drop(made);
+
+        let dir = library.list().remove(0).dir;
+        let (mut project, _) = Project::open(&dir).unwrap();
+        let empty = Document::new(Medium::Novel);
+        for _ in 0..2 {
+            project.save_document(&empty).unwrap();
+            ed.type_text(" More.");
+            project.save_document(ed.doc()).unwrap();
+        }
+        project.save_document(&empty).unwrap();
+        let entry = library.list().remove(0);
+        let copies = entry.safety_copies();
+        assert_eq!(copies.len(), 1, "one for the day, from before it");
+        let (day, copy) = &copies[0];
+        assert_eq!(*day, today());
+
+        // Bringing it back leaves the project itself alone.
+        let title = library.bring_back(*day, copy).unwrap();
+        let back = library.list().into_iter().find(|e| e.meta.title == title).unwrap();
+        let (back, doc) = Project::open(&back.dir).unwrap();
+        assert!(doc.blocks.iter().any(|b| b.text() == "A whole chapter."));
+        assert_eq!(back.notes.len(), 1);
+        assert_eq!(library.list().len(), 2);
+        assert!(!fs::read_to_string(project.manuscript_path()).unwrap().contains("chapter"));
+
+        // Old ones make room, and nothing else in there is touched.
+        fs::create_dir(dir.join(COPIES).join("Mine")).unwrap();
+        for n in 1..=20 {
+            project.keep_copy_on(today() + Days::new(n));
+        }
+        let days: Vec<_> = entry.safety_copies().into_iter().map(|(day, _)| day).collect();
+        assert_eq!(days.len(), COPIES_KEPT);
+        assert_eq!(days[0], today() + Days::new(20));
+        assert!(dir.join(COPIES).join("Mine").exists());
+        library.duplicate(&entry).unwrap();
+        let copy = library.list().into_iter().find(|e| e.meta.title == "Dust (copy)").unwrap();
+        assert!(copy.safety_copies().is_empty());
     }
 
     #[test]
