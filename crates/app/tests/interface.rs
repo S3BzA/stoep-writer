@@ -298,6 +298,7 @@ fn help_explains_saving_and_the_rest() {
     let mut rig = Rig::new();
     rig.click("Help");
     assert!(rig.has("It saves by itself"));
+    assert!(rig.has(concat!("Version ", env!("CARGO_PKG_VERSION"))));
     for (n, topic) in [
         "Saving",
         "Formatting",

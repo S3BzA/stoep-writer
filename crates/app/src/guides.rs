@@ -644,7 +644,12 @@ pub fn help(ctx: &Context, common: &Common, at: &mut usize) -> bool {
             });
         });
         ui.add_space(12.0);
-        close |= primary(ui, &p, "Done").clicked();
+        ui.horizontal(|ui| {
+            close |= primary(ui, &p, "Done").clicked();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
+            });
+        });
     });
     !close
 }
