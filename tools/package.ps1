@@ -18,6 +18,7 @@ $env:CARGO_ENCODED_RUSTFLAGS = @(
     "--remap-path-prefix=$root=stoep-writer"
 ) -join [char]0x1f
 $env:CARGO_INCREMENTAL = '0'
+$env:CONST_RANDOM_SEED = 'stoep-writer'  # Else a library picks new numbers in every build.
 cargo build --release --locked --package stoep-writer --target $triple --target-dir "$out\build" --manifest-path "$root\Cargo.toml"
 if ($LASTEXITCODE) { throw 'The build failed.' }
 
