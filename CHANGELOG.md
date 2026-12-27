@@ -8,6 +8,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 - New projects show exactly where they will be saved. You can change your main folder right there, and your existing projects can move along with it.
 - Stoep Writer asks for your name the first time, then greets you by it: good morning, afternoon or evening. New projects use it as the author, and any project can have a different one.
 - Zoom buttons at the bottom right of every project, with the current level and a way back to 100%.
+- Eight more colour schemes: a light and a dark shade each of green, blue, red and pink.
 - Pressing Enter in the New project window creates the project.
 - The Formatting Guide opens with each book until you tick “Don’t show again”.
 - Notes have a Save button in place of Close.

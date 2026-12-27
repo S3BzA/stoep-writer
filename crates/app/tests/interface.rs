@@ -261,6 +261,24 @@ fn pages_and_plans_zoom_with_buttons() {
     }
 }
 
+/// Every tone with writing, an outline and mistakes on the page.
+#[test]
+fn colours_suit_a_page_with_writing_on_it() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Colours");
+    story(&mut rig);
+    rig.write("\nThe color of the braai was grey. She could of gone. ");
+    rig.click("Zoom out");
+    rig.click("Zoom out");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    for tone in ["Fern", "Sky", "Coral", "Blossom", "Phthalo", "Navy", "Oxblood", "Mulberry"] {
+        rig.key(CTRL, Key::Comma);
+        rig.click(tone);
+        rig.key(Modifiers::NONE, Key::Escape);
+        rig.shot(&format!("e0-{}", tone.to_lowercase()));
+    }
+}
+
 #[test]
 fn enter_creates_the_project() {
     let mut rig = Rig::new();
@@ -392,6 +410,14 @@ fn any_colour_can_be_chosen_from_either_mode() {
     choose("Charcoal", "dark", "dark = \"charcoal\"");
     choose("Linen", "light", "light = \"linen\"");
     choose("Warm black", "dark", "dark = \"warm-black\"");
+    choose("Fern", "light", "light = \"fern\"");
+    choose("Phthalo", "dark", "dark = \"phthalo\"");
+    choose("Sky", "light", "light = \"sky\"");
+    choose("Navy", "dark", "dark = \"navy\"");
+    choose("Coral", "light", "light = \"coral\"");
+    choose("Oxblood", "dark", "dark = \"oxblood\"");
+    choose("Blossom", "light", "light = \"blossom\"");
+    choose("Mulberry", "dark", "dark = \"mulberry\"");
     // The first screen in each.
     rig.key(Modifiers::NONE, Key::Escape);
     rig.click("‹  Projects");

@@ -9,7 +9,7 @@ use stoep_core::model::Medium;
 
 use crate::app::Common;
 use crate::settings::{PAGE_ZOOM, Settings};
-use crate::theme::{Mode, Tone, serif};
+use crate::theme::{DarkTone, LightTone, Mode, Tone, serif};
 use crate::widgets::{choices, field, quiet, row};
 
 pub fn show(ctx: &Context, common: &mut Common, medium: Option<Medium>) {
@@ -66,24 +66,31 @@ fn appearance(ui: &mut Ui, common: &mut Common) {
         choices(ui, &mut settings.mode, &options);
     });
     ui.add_space(4.0);
+    // Choosing a tone always shows it, even from the other mode.
     ui.weak("Light");
-    // Choosing a colour always shows it, even from the other mode.
-    if tones(ui, &mut settings.light, !dark) && dark {
-        settings.mode = Mode::Light;
-    }
+    let mut light = tones(ui, &mut settings.light, LightTone::NEUTRALS, !dark);
     ui.add_space(4.0);
     ui.weak("Dark");
-    if tones(ui, &mut settings.dark, dark) && !dark {
+    let mut deep = tones(ui, &mut settings.dark, DarkTone::NEUTRALS, dark);
+    ui.add_space(4.0);
+    ui.weak("Light colours");
+    light |= tones(ui, &mut settings.light, LightTone::COLOURS, !dark);
+    ui.add_space(4.0);
+    ui.weak("Dark colours");
+    deep |= tones(ui, &mut settings.dark, DarkTone::COLOURS, dark);
+    if light && dark {
+        settings.mode = Mode::Light;
+    } else if deep && !dark {
         settings.mode = Mode::Dark;
     }
 }
 
-/// A little page in each tone, from warm to cool. Only the tone in use is
-/// marked. Returns true when one is chosen.
-fn tones<T: Tone>(ui: &mut Ui, value: &mut T, in_use: bool) -> bool {
+/// A little page in each tone. Only the tone in use is marked. Returns true
+/// when one is chosen.
+fn tones<T: Tone, const N: usize>(ui: &mut Ui, value: &mut T, all: [T; N], in_use: bool) -> bool {
     let mut chosen = false;
-    ui.columns_const(|columns: &mut [Ui; 3]| {
-        for (ui, tone) in columns.iter_mut().zip(T::ALL) {
+    ui.columns_const(|columns: &mut [Ui; N]| {
+        for (ui, tone) in columns.iter_mut().zip(all) {
             let p = tone.palette();
             let size = vec2(ui.available_width(), 62.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());

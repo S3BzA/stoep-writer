@@ -34,6 +34,10 @@ pub enum LightTone {
     OldPaper,
     Linen,
     Mist,
+    Fern,
+    Sky,
+    Coral,
+    Blossom,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,11 +47,18 @@ pub enum DarkTone {
     WarmBlack,
     Charcoal,
     Midnight,
+    Phthalo,
+    Navy,
+    Oxblood,
+    Mulberry,
 }
 
-/// A choice of tone, warmest first.
+/// A choice of tone.
 pub trait Tone: Copy + PartialEq + 'static {
-    const ALL: [Self; 3];
+    /// Quiet ones, warmest first.
+    const NEUTRALS: [Self; 3];
+    /// Green, blue, red and pink.
+    const COLOURS: [Self; 4];
     fn label(self) -> &'static str;
     fn hint(self) -> &'static str;
     fn palette(self) -> Palette;
@@ -82,13 +93,18 @@ const fn rgb(hex: u32) -> Color32 {
 }
 
 impl Tone for LightTone {
-    const ALL: [Self; 3] = [Self::OldPaper, Self::Linen, Self::Mist];
+    const NEUTRALS: [Self; 3] = [Self::OldPaper, Self::Linen, Self::Mist];
+    const COLOURS: [Self; 4] = [Self::Fern, Self::Sky, Self::Coral, Self::Blossom];
 
     fn label(self) -> &'static str {
         match self {
             Self::OldPaper => "Old paper",
             Self::Linen => "Linen",
             Self::Mist => "Mist",
+            Self::Fern => "Fern",
+            Self::Sky => "Sky",
+            Self::Coral => "Coral",
+            Self::Blossom => "Blossom",
         }
     }
     fn hint(self) -> &'static str {
@@ -96,6 +112,10 @@ impl Tone for LightTone {
             Self::OldPaper => "Warm",
             Self::Linen => "Neutral",
             Self::Mist => "Cool",
+            Self::Fern => "Green",
+            Self::Sky => "Blue",
+            Self::Coral => "Red",
+            Self::Blossom => "Pink",
         }
     }
     fn palette(self) -> Palette {
@@ -139,18 +159,75 @@ impl Tone for LightTone {
                 spelling: rgb(0xB23F45),
                 grammar: rgb(0x3C7566),
             },
+            Self::Fern => Palette {
+                dark: false,
+                desk: rgb(0xD3E6CF),
+                page: rgb(0xEDF6EA),
+                ink: rgb(0x1F3324),
+                faint: rgb(0x48624D),
+                line: rgb(0xB7D0B4),
+                accent: rgb(0x2F6B3F),
+                selection: rgb(0xB5D9B3),
+                hover: rgb(0xC6DDC2),
+                spelling: rgb(0xB23B30),
+                grammar: rgb(0x2F6690),
+            },
+            Self::Sky => Palette {
+                dark: false,
+                desk: rgb(0xCFE1F4),
+                page: rgb(0xEAF3FC),
+                ink: rgb(0x1B2C40),
+                faint: rgb(0x465E78),
+                line: rgb(0xB2CBE4),
+                accent: rgb(0x1F5FA3),
+                selection: rgb(0xAFD1F2),
+                hover: rgb(0xC1D8EE),
+                spelling: rgb(0xB23A40),
+                grammar: rgb(0x2F7058),
+            },
+            Self::Coral => Palette {
+                dark: false,
+                desk: rgb(0xF3CFC8),
+                page: rgb(0xFCEAE6),
+                ink: rgb(0x3F2320),
+                faint: rgb(0x6F4842),
+                line: rgb(0xE4B5AC),
+                accent: rgb(0xA8322A),
+                selection: rgb(0xF5BDB3),
+                hover: rgb(0xEBC1B8),
+                spelling: rgb(0xB8141C),
+                grammar: rgb(0x2F6E50),
+            },
+            Self::Blossom => Palette {
+                dark: false,
+                desk: rgb(0xF6D3E3),
+                page: rgb(0xFDECF4),
+                ink: rgb(0x3D2231),
+                faint: rgb(0x704A5F),
+                line: rgb(0xE8B6CD),
+                accent: rgb(0xA82C6A),
+                selection: rgb(0xF5BAD5),
+                hover: rgb(0xEFC4D8),
+                spelling: rgb(0xB3261E),
+                grammar: rgb(0x2F6E5C),
+            },
         }
     }
 }
 
 impl Tone for DarkTone {
-    const ALL: [Self; 3] = [Self::WarmBlack, Self::Charcoal, Self::Midnight];
+    const NEUTRALS: [Self; 3] = [Self::WarmBlack, Self::Charcoal, Self::Midnight];
+    const COLOURS: [Self; 4] = [Self::Phthalo, Self::Navy, Self::Oxblood, Self::Mulberry];
 
     fn label(self) -> &'static str {
         match self {
             Self::WarmBlack => "Warm black",
             Self::Charcoal => "Charcoal",
             Self::Midnight => "Midnight",
+            Self::Phthalo => "Phthalo",
+            Self::Navy => "Navy",
+            Self::Oxblood => "Oxblood",
+            Self::Mulberry => "Mulberry",
         }
     }
     fn hint(self) -> &'static str {
@@ -158,6 +235,10 @@ impl Tone for DarkTone {
             Self::WarmBlack => "Warm",
             Self::Charcoal => "Neutral",
             Self::Midnight => "Cool",
+            Self::Phthalo => "Green",
+            Self::Navy => "Blue",
+            Self::Oxblood => "Red",
+            Self::Mulberry => "Pink",
         }
     }
     fn palette(self) -> Palette {
@@ -200,6 +281,60 @@ impl Tone for DarkTone {
                 hover: rgb(0x243039),
                 spelling: rgb(0xE5827F),
                 grammar: rgb(0x86BBA6),
+            },
+            // The page is phthalo green itself.
+            Self::Phthalo => Palette {
+                dark: true,
+                desk: rgb(0x0C2619),
+                page: rgb(0x123524),
+                ink: rgb(0xDCE9DE),
+                faint: rgb(0x9AB8A3),
+                line: rgb(0x24533A),
+                accent: rgb(0x8FD0A0),
+                selection: rgb(0x2A6244),
+                hover: rgb(0x194630),
+                spelling: rgb(0xF5968A),
+                grammar: rgb(0x8DBFE8),
+            },
+            Self::Navy => Palette {
+                dark: true,
+                desk: rgb(0x0E1C39),
+                page: rgb(0x14274D),
+                ink: rgb(0xD8E2F3),
+                faint: rgb(0x99ABCB),
+                line: rgb(0x2B4372),
+                accent: rgb(0x8DB8F2),
+                selection: rgb(0x2D4F8A),
+                hover: rgb(0x1D3463),
+                spelling: rgb(0xF08A84),
+                grammar: rgb(0x86C5A4),
+            },
+            // Mistakes are amber, since red would be lost here.
+            Self::Oxblood => Palette {
+                dark: true,
+                desk: rgb(0x2C0D10),
+                page: rgb(0x3D1418),
+                ink: rgb(0xF2DCD8),
+                faint: rgb(0xC39C97),
+                line: rgb(0x64292E),
+                accent: rgb(0xF0958A),
+                selection: rgb(0x7A2F34),
+                hover: rgb(0x512025),
+                spelling: rgb(0xFFB066),
+                grammar: rgb(0x9CC9A4),
+            },
+            Self::Mulberry => Palette {
+                dark: true,
+                desk: rgb(0x3C1029),
+                page: rgb(0x55193A),
+                ink: rgb(0xF5DDE8),
+                faint: rgb(0xCB9FB5),
+                line: rgb(0x7D3560),
+                accent: rgb(0xF49AC4),
+                selection: rgb(0x94406C),
+                hover: rgb(0x6B2449),
+                spelling: rgb(0xFF9A80),
+                grammar: rgb(0x93CDB0),
             },
         }
     }
@@ -300,18 +435,33 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    fn every<T: Tone>() -> Vec<Palette> {
+        T::NEUTRALS.into_iter().chain(T::COLOURS).map(Tone::palette).collect()
+    }
+
     #[test]
     fn every_theme_is_comfortable_to_read() {
-        let palettes =
-            LightTone::ALL.map(Tone::palette).into_iter().chain(DarkTone::ALL.map(Tone::palette));
-        for p in palettes {
-            assert!(contrast(p.ink, p.page) >= 9.0, "{p:?}");
-            assert!(contrast(p.faint, p.desk) >= 4.5, "{p:?}");
-            assert!(contrast(p.faint, p.page) >= 4.5, "{p:?}");
-            assert!(contrast(p.accent, p.page) >= 4.5, "{p:?}");
-            assert!(contrast(p.faint, p.watermark()) >= 4.0, "{p:?}");
-            assert!(contrast(p.ink, p.selection) >= 4.5, "{p:?}");
-            assert!(contrast(p.spelling, p.page) >= 4.5, "{p:?}");
+        for p in every::<LightTone>().into_iter().chain(every::<DarkTone>()) {
+            let at_least = |least: f32, what: &str, a: Color32, b: Color32| {
+                let found = contrast(a, b);
+                assert!(found >= least, "{what} is {found}, not {least}: {p:?}");
+            };
+            at_least(9.0, "ink on the page", p.ink, p.page);
+            at_least(9.0, "ink on the desk", p.ink, p.desk);
+            at_least(4.5, "faint on the desk", p.faint, p.desk);
+            at_least(4.5, "faint on the page", p.faint, p.page);
+            at_least(4.5, "accent on the page", p.accent, p.page);
+            at_least(4.0, "faint on the pattern", p.faint, p.watermark());
+            at_least(4.5, "ink on a selection", p.ink, p.selection);
+            at_least(4.5, "spelling on the page", p.spelling, p.page);
+            at_least(4.5, "grammar on the page", p.grammar, p.page);
+            let button = if p.dark { p.desk } else { Color32::WHITE };
+            at_least(4.5, "a button", button, p.accent);
         }
+    }
+
+    #[test]
+    fn the_dark_green_is_phthalo_green() {
+        assert_eq!(DarkTone::Phthalo.palette().page, Color32::from_rgb(18, 53, 36));
     }
 }

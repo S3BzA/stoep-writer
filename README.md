@@ -19,7 +19,7 @@ It is a native desktop application written in Rust, with South African English s
 - **Zoom** in and out from the bottom corner.
 - **Your name** greets you on the first screen and is the author of new projects, unless you give one another.
 - **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books).
-- **Six colour schemes**: Old paper, Linen and Mist; Warm black, Charcoal and Midnight.
+- **Fourteen colour schemes**, half light and half dark: quiet ones such as Old paper and Warm black, and shades of green, blue, red and pink.
 - **Any installed font**, with Courier Prime for scripts and EB Garamond for books to start with.
 
 ## Running it
