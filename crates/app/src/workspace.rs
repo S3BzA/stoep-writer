@@ -1,5 +1,6 @@
 //! An open project: the page, with the outline and notes around it.
 
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use anyhow::Result;
@@ -8,7 +9,7 @@ use eframe::egui::text::CCursorRange;
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     self, Align, Button, Context, Frame, Id, Key, Layout, Margin, Modifiers, Panel, Rect, RichText,
-    ScrollArea, Sense, Stroke, Ui, pos2, vec2,
+    Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use stoep_core::editor::{Editor, Match, Pos};
 use stoep_core::export::{Format, export};
@@ -21,8 +22,9 @@ use stoep_core::proof::{Proofer, name_words};
 use crate::app::Common;
 use crate::canvas::{Ask, Canvas, Sheet, View};
 use crate::guides;
-use crate::library::page_choices;
-use crate::planner::{self, Planner};
+use crate::library::{OWN_AUTHOR, page_choices};
+use crate::planner::{self, PLAN_ZOOM, Planner};
+use crate::settings::{PAGE_ZOOM, Zoom};
 use crate::theme::serif;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
 
@@ -371,9 +373,8 @@ impl Workspace {
 
     fn answer(&mut self, ask: Ask, common: &mut Common) {
         match ask {
-            Ask::Zoom(by) => {
-                let zoom = if by == 0.0 { 1.0 } else { common.settings.zoom * by };
-                common.settings.zoom = zoom.clamp(0.5, 3.0);
+            Ask::Zoom(zoom) => {
+                common.settings.zoom = zoom.from(common.settings.zoom, &PAGE_ZOOM);
                 self.canvas.reveal(false);
             }
             Ask::Learn { word, everywhere } => {
@@ -511,6 +512,10 @@ impl Workspace {
                 ui.weak("·");
                 ui.weak("Double-click to add or edit. Drag to move.");
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(zoom) = zoom_buttons(ui, self.planner.zoom(), &PLAN_ZOOM) {
+                        self.planner.zoom_to(zoom);
+                    }
+                    ui.weak("·");
                     self.saved_or_not(ui, common);
                 });
                 return;
@@ -531,6 +536,10 @@ impl Workspace {
             menu.on_hover_text("What this paragraph is");
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some(zoom) = zoom_buttons(ui, common.settings.zoom, &PAGE_ZOOM) {
+                    self.answer(Ask::Zoom(zoom), common);
+                }
+                ui.weak("·");
                 self.saved_or_not(ui, common);
                 ui.weak("·");
                 self.goal(ui, common);
@@ -545,11 +554,13 @@ impl Workspace {
                     .iter()
                     .map(|b| stoep_core::model::count_words(b.chars()))
                     .sum();
-                ui.weak(if chosen > 0 {
+                let words = if chosen > 0 {
                     format!("{} of {}", number(chosen), count(self.words, "word", "words"))
                 } else {
                     count(self.words, "word", "words")
-                });
+                };
+                // The last to be placed, so it gives way in a small window.
+                ui.add(egui::Label::new(RichText::new(words).weak()).truncate());
             });
         });
     }
@@ -1012,6 +1023,7 @@ impl Workspace {
         done |= dialog(ctx, "details", "About this project", 420.0, |ui| {
             field(ui, "Title", &mut meta.title, "Untitled");
             field(ui, "Written by", &mut meta.author, "Your name");
+            ui.label(RichText::new(OWN_AUTHOR).small().weak());
             let credit = if meta.medium == Medium::Screenplay { "Written by" } else { "by" };
             field(ui, "Credit on the title page", &mut meta.credit, credit);
             ui.weak("Contact details on the title page");
@@ -1175,6 +1187,28 @@ fn ordinal(n: usize) -> String {
         20..100 => format!("{}-{}", TENS[n / 10], ONES[n % 10]),
         _ => n.to_string(),
     }
+}
+
+/// Smaller, the level, larger, and back to life size. Laid out from the
+/// right.
+fn zoom_buttons(ui: &mut Ui, level: f32, range: &RangeInclusive<f32>) -> Option<Zoom> {
+    let mut zoom = None;
+    let mut button = |ui: &mut Ui, text: &str, name: &'static str, tip: &str, to: Zoom| {
+        let on = (to.from(level, range) - level).abs() > 0.001;
+        let button = Button::new(text).frame_when_inactive(false);
+        let response = ui.add_enabled(on, button).on_hover_text(tip);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, on, name));
+        if response.clicked() {
+            zoom = Some(to);
+        }
+    };
+    button(ui, "Reset", "Reset zoom", "Back to 100%", Zoom::Reset);
+    button(ui, "+", "Zoom in", "Larger (Ctrl and +)", Zoom::In);
+    // Always as wide, so that the buttons stay under the pointer.
+    let percent = RichText::new(format!("{:.0}%", level * 100.0)).weak();
+    ui.add_sized([34.0, ui.available_height()], egui::Label::new(percent));
+    button(ui, "−", "Zoom out", "Smaller (Ctrl and −)", Zoom::Out);
+    zoom
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Preferences, kept in a small text file.
 
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -9,6 +10,32 @@ use stoep_core::fonts::{BOOK_FONT, SCRIPT_FONT};
 use stoep_core::model::Medium;
 
 use crate::theme::{DarkTone, LightTone, Mode, Palette, Tone};
+
+/// How far pages can be zoomed.
+pub const PAGE_ZOOM: RangeInclusive<f32> = 0.5..=3.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Zoom {
+    In,
+    Out,
+    Reset,
+    /// This many times larger, for a wheel or a touchpad.
+    By(f32),
+}
+
+impl Zoom {
+    /// The new level. In and out go to the next round number.
+    pub fn from(self, level: f32, range: &RangeInclusive<f32>) -> f32 {
+        let tenths = level * 10.0;
+        let level = match self {
+            Self::In => ((tenths + 0.01).floor() + 1.0) / 10.0,
+            Self::Out => ((tenths - 0.01).ceil() - 1.0) / 10.0,
+            Self::Reset => 1.0,
+            Self::By(times) => level * times,
+        };
+        level.clamp(*range.start(), *range.end())
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,8 +63,11 @@ pub struct Settings {
     pub guide_on_open: bool,
     /// Words to write per day. Zero means no goal.
     pub daily_goal: usize,
-    /// Used for new projects.
+    /// The writer's name: greeted on the first screen, and the author of
+    /// new projects.
     pub author: String,
+    /// The writer has been asked for their name.
+    pub welcomed: bool,
     /// Words the writer has taught the spelling checker.
     pub dictionary: Vec<String>,
     /// Where projects live, if not in the usual place.
@@ -65,6 +95,7 @@ impl Default for Settings {
             guide_on_open: true,
             daily_goal: 500,
             author: String::new(),
+            welcomed: false,
             dictionary: Vec::new(),
             library: None,
         }
@@ -95,7 +126,7 @@ impl Settings {
         self.book_size = within(self.book_size, 8.0, 24.0, 12.0);
         self.script_size = within(self.script_size, 8.0, 24.0, 12.0);
         self.spacing = within(self.spacing, 1.0, 3.0, 2.0);
-        self.zoom = within(self.zoom, 0.5, 3.0, 1.0);
+        self.zoom = within(self.zoom, *PAGE_ZOOM.start(), *PAGE_ZOOM.end(), 1.0);
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -122,6 +153,24 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_moves_in_round_steps() {
+        let mut level = 0.5;
+        for tenths in 6..=30_u8 {
+            level = Zoom::In.from(level, &PAGE_ZOOM);
+            assert!((level - f32::from(tenths) / 10.0).abs() < 1e-4, "{level}");
+        }
+        assert_eq!(Zoom::In.from(level, &PAGE_ZOOM), 3.0);
+        for tenths in (5..30_u8).rev() {
+            level = Zoom::Out.from(level, &PAGE_ZOOM);
+            assert!((level - f32::from(tenths) / 10.0).abs() < 1e-4, "{level}");
+        }
+        assert_eq!(Zoom::Out.from(level, &PAGE_ZOOM), 0.5);
+        assert_eq!(Zoom::In.from(1.234, &PAGE_ZOOM), 1.3);
+        assert_eq!(Zoom::Out.from(1.234, &PAGE_ZOOM), 1.2);
+        assert_eq!(Zoom::Reset.from(1.234, &PAGE_ZOOM), 1.0);
+    }
 
     #[test]
     fn preferences_survive_and_old_files_still_load() {

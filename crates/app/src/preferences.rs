@@ -8,9 +8,9 @@ use stoep_core::fonts::{BOOK_FONT, SCRIPT_FONT};
 use stoep_core::model::Medium;
 
 use crate::app::Common;
-use crate::settings::Settings;
+use crate::settings::{PAGE_ZOOM, Settings};
 use crate::theme::{Mode, Tone, serif};
-use crate::widgets::{choices, quiet, row};
+use crate::widgets::{choices, field, quiet, row};
 
 pub fn show(ctx: &Context, common: &mut Common, medium: Option<Medium>) {
     let mut open = true;
@@ -28,6 +28,7 @@ pub fn show(ctx: &Context, common: &mut Common, medium: Option<Medium>) {
                     ui,
                     |ui| {
                         ui.set_width(430.0);
+                        you(ui, &mut common.settings);
                         appearance(ui, common);
                         fonts(ui, common, medium);
                         writing(ui, &mut common.settings);
@@ -49,10 +50,17 @@ fn section(ui: &mut Ui, name: &str) {
     ui.add_space(2.0);
 }
 
+fn you(ui: &mut Ui, settings: &mut Settings) {
+    ui.label(RichText::new("You").font(serif(18.0)));
+    field(ui, "Your name", &mut settings.author, "Your name");
+    let note = "The author of new projects. Those you already have keep the name they were given.";
+    ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+}
+
 fn appearance(ui: &mut Ui, common: &mut Common) {
     let settings = &mut common.settings;
     let dark = common.palette.dark;
-    ui.label(RichText::new("Appearance").font(serif(18.0)));
+    section(ui, "Appearance");
     row(ui, "Mode", |ui| {
         let options = [Mode::Dark, Mode::Light, Mode::System].map(|m| (m, m.label()));
         choices(ui, &mut settings.mode, &options);
@@ -199,7 +207,7 @@ fn font_menu(ui: &mut Ui, medium: Medium, families: &[String], chosen: &mut Stri
 fn writing(ui: &mut Ui, settings: &mut Settings) {
     section(ui, "Writing");
     row(ui, "Page size on screen", |ui| {
-        let slider = Slider::new(&mut settings.zoom, 0.5..=3.0)
+        let slider = Slider::new(&mut settings.zoom, PAGE_ZOOM)
             .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
             .custom_parser(|s| {
                 s.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)

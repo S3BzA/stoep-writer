@@ -1,6 +1,7 @@
 //! The plan: a mind map of the story. Ideas are cards that can be moved
 //! about and joined by lines, and notes can stand among them.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -11,6 +12,7 @@ use eframe::egui::{
 use stoep_core::plan::{Card, Plan};
 use stoep_core::project::{NoteKind, Project};
 
+use crate::settings::Zoom;
 use crate::theme::{Palette, serif};
 use crate::widgets::{primary, quiet, quiet_menu};
 
@@ -58,6 +60,9 @@ pub enum Ask {
     Leave,
 }
 
+/// How far the plan can be zoomed.
+pub const PLAN_ZOOM: RangeInclusive<f32> = 0.3..=2.5;
+
 pub struct Planner {
     /// The spot on the plan in the middle of the screen.
     centre: Vec2,
@@ -104,6 +109,16 @@ impl Planner {
             grab_focus: true,
             changed: false,
         }
+    }
+
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Zooms about the middle of the screen.
+    pub fn zoom_to(&mut self, zoom: Zoom) {
+        self.zoom = zoom.from(self.zoom, &PLAN_ZOOM);
+        self.grab_focus = true;
     }
 
     /// Called whenever the plan comes into view. A new one starts with the
@@ -383,6 +398,12 @@ impl Planner {
         if pressed(Modifiers::COMMAND, Key::Num0) {
             self.fit = true;
         }
+        if pressed(Modifiers::COMMAND, Key::Plus) || pressed(Modifiers::COMMAND, Key::Equals) {
+            self.zoom_to(Zoom::In);
+        }
+        if pressed(Modifiers::COMMAND, Key::Minus) {
+            self.zoom_to(Zoom::Out);
+        }
         if pressed(Modifiers::NONE, Key::Escape) {
             self.chosen = None;
         }
@@ -419,7 +440,7 @@ impl Planner {
             if zoom != 1.0 {
                 // What is under the pointer stays there.
                 let (x, y) = self.to_plan(area, at);
-                self.zoom = (self.zoom * zoom).clamp(0.3, 2.5);
+                self.zoom = (self.zoom * zoom).clamp(*PLAN_ZOOM.start(), *PLAN_ZOOM.end());
                 self.centre = vec2(x, y) - (at - area.center()) / self.zoom;
             }
         }

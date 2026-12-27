@@ -16,6 +16,8 @@ It is a native desktop application written in Rust, with South African English s
 - **A plan** for each story: a mind map of ideas joined by lines, where your characters, places and notes can stand too.
 - **Focus mode** hides everything but the page and fades all but the current paragraph.
 - **Guides**: Help on the first screen, a screenplay cheat sheet that stays open while you write, and a Formatting Guide that shows what each book format is for.
+- **Zoom** in and out from the bottom corner.
+- **Your name** greets you on the first screen and is the author of new projects, unless you give one another.
 - **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books).
 - **Six colour schemes**: Old paper, Linen and Mist; Warm black, Charcoal and Midnight.
 - **Any installed font**, with Courier Prime for scripts and EB Garamond for books to start with.

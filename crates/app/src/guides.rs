@@ -584,6 +584,11 @@ const TOPICS: [Topic; 8] = [
                  see only the one you’re on. Press Esc to leave.",
             ),
             (
+                "Larger or smaller.",
+                "Click − or + at the bottom right to change how large the pages look, and Reset \
+                 to go back to 100%. What you print or export stays the same.",
+            ),
+            (
                 "A daily goal.",
                 "Click the count for today, at the bottom right, to see the last two weeks and \
                  set how many words you want to write each day.",
@@ -615,6 +620,11 @@ const TOPICS: [Topic; 8] = [
         name: "Exporting",
         points: &[
             ("How to export", "Open a project, then press Ctrl+E or click Export at the top."),
+            (
+                "The name on it.",
+                "New projects use your name from Preferences. To put another name on one, open \
+                 it and click its title at the top.",
+            ),
             ("PDF", "Exactly the pages you see, ready to print or send."),
             ("Word", "For editors and agents. Books always use the manuscript layout here."),
             ("Final Draft", "For screenplays going to co-writers or production."),

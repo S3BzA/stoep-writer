@@ -26,7 +26,9 @@ impl Rig {
     }
 
     fn sized(size: Vec2) -> Self {
-        Self::at(tempfile::tempdir().unwrap(), size)
+        let mut rig = Self::at(tempfile::tempdir().unwrap(), size);
+        rig.click("Skip for now");
+        rig
     }
 
     fn at(home: TempDir, size: Vec2) -> Self {
@@ -177,6 +179,109 @@ fn a_book_from_the_first_click_to_the_file() {
     rig.click("Karoo");
     assert!(rig.has("Part One: The Long Dry"));
     assert!(rig.has("Rain"));
+}
+
+#[test]
+fn the_writer_is_asked_for_a_name_once_and_greeted_by_it() {
+    let size = vec2(1240.0, 860.0);
+    let mut rig = Rig::at(tempfile::tempdir().unwrap(), size);
+    assert!(!rig.has("Start writing"));
+    // The name has the keyboard from the start.
+    rig.write(" Thandi Mokoena");
+    rig.shot("00-name");
+    rig.key(Modifiers::NONE, Key::Enter);
+    assert!(rig.has(", Thandi") && !rig.has("What is your name?"));
+    rig.shot("00b-greeting");
+
+    // It is the author of a new project, unless that project says otherwise.
+    let author = |rig: &Rig, title: &str| {
+        let text = std::fs::read_to_string(rig.folder(title).join("project.toml")).unwrap();
+        text.lines().find(|l| l.starts_with("author")).unwrap().to_owned()
+    };
+    rig.start("Book", "Karoo");
+    assert_eq!(author(&rig, "Karoo"), "author = \"Thandi Mokoena\"");
+    rig.click("‹  Projects");
+    rig.click("New project");
+    rig.write("Veld");
+    rig.screen.get_by_label("Written by").click();
+    rig.settle();
+    rig.key(CTRL, Key::A);
+    rig.write("T. M. Karoo");
+    rig.shot("00c-another-author");
+    rig.click("Create");
+    assert_eq!(author(&rig, "Veld"), "author = \"T. M. Karoo\"");
+
+    // The greeting keeps the writer's own name, and nobody asks again.
+    let mut rig = rig.restart();
+    assert!(rig.has(", Thandi") && !rig.has("What is your name?"));
+    rig.key(CTRL, Key::Comma);
+    rig.screen.get_by_label("Your name").click();
+    rig.settle();
+    rig.key(CTRL, Key::A);
+    rig.write("Naledi");
+    rig.shot("00d-name-in-preferences");
+    assert!(rig.has(", Naledi"));
+    assert_eq!(author(&rig, "Karoo"), "author = \"Thandi Mokoena\"");
+}
+
+#[test]
+fn pages_and_plans_zoom_with_buttons() {
+    for medium in ["Book", "Screenplay"] {
+        let mut rig = Rig::new();
+        rig.start(medium, "Karoo");
+        assert!(rig.has("100%"));
+        rig.click("Zoom in");
+        rig.click("Zoom in");
+        assert!(rig.has("120%"));
+        rig.shot(&format!("d5-zoom-{}", medium.to_lowercase()));
+        // The page still has the keyboard, and its keys agree.
+        rig.write("Rain");
+        assert!(rig.manuscript("Karoo").to_lowercase().contains("rain"));
+        rig.key(CTRL, Key::Minus);
+        assert!(rig.has("110%"));
+        rig.click("Zoom out");
+        rig.click("Zoom out");
+        assert!(rig.has("90%"));
+        rig.click("Reset zoom");
+        assert!(rig.has("100%"));
+        for _ in 0..7 {
+            rig.click("Zoom out");
+        }
+        assert!(rig.has("50%"), "and no smaller");
+
+        // The plan has a level of its own.
+        rig.click("Plan");
+        assert!(rig.has("100%"));
+        rig.click("Zoom in");
+        rig.key(CTRL, Key::Plus);
+        assert!(rig.has("120%"));
+        rig.shot(&format!("d6-zoom-plan-{}", medium.to_lowercase()));
+        rig.click("Back to writing");
+        assert!(rig.has("50%"));
+    }
+}
+
+#[test]
+fn enter_creates_the_project() {
+    let mut rig = Rig::new();
+    rig.click("Start writing");
+    rig.write("Karoo");
+    rig.key(Modifiers::NONE, Key::Enter);
+    assert!(rig.has("Export"), "the project is open");
+}
+
+#[test]
+fn a_long_name_leaves_room_in_a_small_window() {
+    let mut rig = Rig::at(tempfile::tempdir().unwrap(), vec2(720.0, 480.0));
+    rig.shot("00e-small-name");
+    rig.write("Dr Nomathemba Wilhelmina van der Westhuizen-Mahlangu");
+    rig.click("Continue");
+    rig.start("Book", "Karoo");
+    rig.click("‹  Projects");
+    rig.shot("00f-small-greeting");
+    rig.click("New project");
+    rig.shot("00g-small-new-project");
+    rig.click("Cancel");
 }
 
 #[test]

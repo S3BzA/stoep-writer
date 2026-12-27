@@ -12,12 +12,16 @@ use stoep_core::model::Medium;
 use stoep_core::project::{Entry, Library, Meta};
 
 use crate::app::Common;
+use crate::greeting;
 use crate::guides;
 use crate::pattern;
 use crate::theme::serif;
 use crate::widgets::{choices, count, dialog, field, primary, quiet, row, title};
 
 const CARD: egui::Vec2 = vec2(232.0, 168.0);
+
+/// Beside a project's author.
+pub const OWN_AUTHOR: &str = "Changing this name changes it for this project only.";
 
 pub struct LibraryScreen {
     /// The folder that `entries` came from.
@@ -28,6 +32,8 @@ pub struct LibraryScreen {
     deleting: Option<Entry>,
     /// Help is open, at this topic.
     help: Option<usize>,
+    /// What has been typed on the very first screen.
+    name: Option<String>,
 }
 
 pub enum Go {
@@ -44,6 +50,7 @@ impl LibraryScreen {
             draft: None,
             deleting: None,
             help: None,
+            name: None,
         }
     }
 
@@ -56,6 +63,10 @@ impl LibraryScreen {
     }
 
     pub fn show(&mut self, ui: &mut Ui, common: &mut Common) -> Option<Go> {
+        if !common.settings.welcomed {
+            self.introduce(ui, common);
+            return None;
+        }
         let mut go = None;
         let p = common.palette;
         let margin = Margin::symmetric(48, 36);
@@ -63,27 +74,35 @@ impl LibraryScreen {
             .frame(egui::Frame::new().fill(p.desk).inner_margin(margin))
             .show(ui, |ui| {
                 pattern::paint(ui.painter(), ui.ctx().content_rect(), &p);
-                ui.horizontal(|ui| {
-                    ui.label(title("Stoep Writer", 34.0));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if quiet(ui, "Preferences").clicked() {
-                            common.preferences_open = true;
+                let bar = vec2(ui.available_width(), 62.0);
+                let across = egui::Layout::right_to_left(egui::Align::Center);
+                ui.allocate_ui_with_layout(bar, across, |ui| {
+                    if quiet(ui, "Preferences").clicked() {
+                        common.preferences_open = true;
+                    }
+                    if quiet(ui, "Help").on_hover_text("F1").clicked() {
+                        self.help = Some(0);
+                    }
+                    if !self.entries.is_empty() {
+                        if primary(ui, &p, "New project").clicked() {
+                            self.start(common);
                         }
-                        if quiet(ui, "Help").on_hover_text("F1").clicked() {
-                            self.help = Some(0);
+                        if self.entries.len() > 6 {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .hint_text("Find a project")
+                                    .desired_width(180.0),
+                            );
                         }
-                        if !self.entries.is_empty() {
-                            if primary(ui, &p, "New project").clicked() {
-                                self.start(common);
-                            }
-                            if self.entries.len() > 6 {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.search)
-                                        .hint_text("Find a project")
-                                        .desired_width(180.0),
-                                );
-                            }
-                        }
+                    }
+                    // Last, so that a long name gives way to the buttons.
+                    let down = egui::Layout::top_down(egui::Align::Min);
+                    ui.with_layout(down, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.weak("Stoep Writer");
+                        let (greeting, again) = greeting::now(&common.settings.author);
+                        ui.add(egui::Label::new(title(&greeting, 34.0)).truncate());
+                        ui.ctx().request_repaint_after(again);
                     });
                 });
                 ui.add_space(24.0);
@@ -106,6 +125,50 @@ impl LibraryScreen {
             self.help = None;
         }
         go
+    }
+
+    /// The very first screen, which asks who is writing.
+    fn introduce(&mut self, ui: &mut Ui, common: &mut Common) {
+        let p = common.palette;
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.desk)).show(ui, |ui| {
+            pattern::paint(ui.painter(), ui.ctx().content_rect(), &p);
+        });
+        let name = self.name.get_or_insert_with(|| common.settings.author.clone());
+        let (mut keep, mut skip) = (false, false);
+        egui::Area::new(egui::Id::unique("introduce"))
+            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).inner_margin(32).show(ui, |ui| {
+                    ui.set_width(400.0);
+                    ui.label(title("Welcome to Stoep Writer", 30.0));
+                    ui.add_space(2.0);
+                    ui.label("A quiet place to write books and screenplays.");
+                    ui.add_space(20.0);
+                    let field = field(ui, "What is your name?", name, "Your name");
+                    // Before asking for the keyboard, which Enter has let go of.
+                    keep = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.memory(|m| m.focused().is_none()) {
+                        field.request_focus();
+                    }
+                    ui.add_space(4.0);
+                    let note = "Used to greet you, and as the author of your new projects. Any \
+                                project can have a different name on it.";
+                    ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+                    ui.add_space(20.0);
+                    ui.horizontal(|ui| {
+                        keep |= primary(ui, &p, "Continue").clicked();
+                        skip = quiet(ui, "Skip for now").clicked();
+                    });
+                });
+            });
+        if keep {
+            common.settings.author = name.trim().to_owned();
+        }
+        if keep || skip {
+            common.settings.welcomed = true;
+            self.name = None;
+            ui.ctx().request_repaint();
+        }
     }
 
     fn start(&mut self, common: &Common) {
@@ -199,13 +262,17 @@ impl LibraryScreen {
                 });
                 ui.add_space(10.0);
                 let first = field(ui, "Title", &mut meta.title, "Untitled");
-                if ui.memory(|m| m.focused().is_none()) {
-                    first.request_focus();
-                }
                 ui.add_space(4.0);
                 let author = field(ui, "Written by", &mut meta.author, "Your name");
                 enter = (first.lost_focus() || author.lost_focus())
                     && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                // Only now, since Enter lets go of the keyboard.
+                if ui.memory(|m| m.focused().is_none()) {
+                    first.request_focus();
+                }
+                if !common.settings.author.is_empty() {
+                    ui.label(RichText::new(OWN_AUTHOR).small().weak());
+                }
                 ui.add_space(8.0);
                 page_choices(ui, meta);
             });

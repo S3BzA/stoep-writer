@@ -10,6 +10,7 @@ use stoep_core::layout::{Config, Engine, Layout};
 use stoep_core::model::{Block, Medium, Style};
 use stoep_core::proof::{Issue, IssueKind, Proofer};
 
+use crate::settings::Zoom;
 use crate::theme::Palette;
 use crate::typefaces::page_font;
 
@@ -70,7 +71,7 @@ pub struct View<'a> {
 /// Something the writer asked for that the canvas cannot do by itself.
 pub enum Ask {
     Learn { word: String, everywhere: bool },
-    Zoom(f32),
+    Zoom(Zoom),
 }
 
 pub struct Canvas {
@@ -178,7 +179,7 @@ impl Canvas {
         }
         let zoom = ui.input(|i| i.zoom_delta());
         if zoom != 1.0 && ui.ui_contains_pointer() {
-            asks.push(Ask::Zoom(zoom));
+            asks.push(Ask::Zoom(Zoom::By(zoom)));
         }
         if before != (editor.version(), editor.sel) {
             self.moved_at = now;
@@ -392,9 +393,9 @@ impl Canvas {
             Key::B if m.command => editor.toggle_style(Style::BOLD),
             Key::I if m.command => editor.toggle_style(Style::ITALIC),
             Key::U if m.command => editor.toggle_style(Style::UNDERLINE),
-            Key::Plus | Key::Equals if m.command => asks.push(Ask::Zoom(1.1)),
-            Key::Minus if m.command => asks.push(Ask::Zoom(1.0 / 1.1)),
-            Key::Num0 if m.command => asks.push(Ask::Zoom(0.0)),
+            Key::Plus | Key::Equals if m.command => asks.push(Ask::Zoom(Zoom::In)),
+            Key::Minus if m.command => asks.push(Ask::Zoom(Zoom::Out)),
+            Key::Num0 if m.command => asks.push(Ask::Zoom(Zoom::Reset)),
             _ if m.command && !m.shift && !m.alt => {
                 const DIGITS: [Key; 6] =
                     [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
