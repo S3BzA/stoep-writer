@@ -1,0 +1,12 @@
+//! Scrypted's user interface. The binary only opens the window; everything
+//! lives here so that tests can drive the real application.
+
+pub mod app;
+mod canvas;
+mod library;
+mod preferences;
+mod settings;
+mod theme;
+mod typefaces;
+mod widgets;
+mod workspace;

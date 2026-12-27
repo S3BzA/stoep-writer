@@ -1,0 +1,1014 @@
+//! An open project: the page, with the outline and notes around it.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use chrono::Days;
+use eframe::egui::text::CCursorRange;
+use eframe::egui::text_edit::TextEditState;
+use eframe::egui::{
+    self, Align, Button, Context, Frame, Id, Key, Layout, Margin, Modifiers, Panel, Rect, RichText,
+    ScrollArea, Sense, Stroke, Ui, pos2, vec2,
+};
+use scrypted_core::editor::{Editor, Match, Pos};
+use scrypted_core::export::{Format, export};
+use scrypted_core::files::{safe_name, write_atomic};
+use scrypted_core::layout::Config;
+use scrypted_core::model::{Block, BlockKind, Document, Medium, OutlineItem};
+use scrypted_core::project::{NoteKind, Project, Saved, today};
+use scrypted_core::proof::{Proofer, name_words};
+
+use crate::app::Common;
+use crate::canvas::{Ask, Canvas, Sheet, View};
+use crate::library::page_choices;
+use crate::theme::serif;
+use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
+
+/// Seconds of quiet before the text is saved or checked.
+const SAVE_AFTER: f64 = 1.5;
+const CHECK_AFTER: f64 = 0.35;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Outline,
+    Notes,
+}
+
+struct Find {
+    query: String,
+    with: String,
+    match_case: bool,
+    replacing: bool,
+    matches: Vec<Match>,
+    /// What `matches` was computed for.
+    seen: Option<(u64, String, bool)>,
+    grab_focus: bool,
+}
+
+pub struct Workspace {
+    project: Project,
+    editor: Editor,
+    sheet: Sheet,
+    canvas: Canvas,
+    proofer: Proofer,
+    tab: Tab,
+    outline: Vec<OutlineItem>,
+    words: usize,
+    names: Vec<String>,
+    /// Version the outline and word count belong to.
+    counted: Option<u64>,
+    saved: u64,
+    checked: Option<(u64, u64)>,
+    /// Goes up when the words the checker should accept change.
+    vocabulary: u64,
+    edited_at: f64,
+    seen_version: u64,
+    save_failed: bool,
+    note: Option<usize>,
+    note_edited_at: Option<f64>,
+    /// A new note is waiting for its name.
+    naming: bool,
+    details: bool,
+    exporting: bool,
+    find: Option<Find>,
+}
+
+impl Workspace {
+    pub fn new(ctx: &Context, project: Project, mut doc: Document, common: &mut Common) -> Self {
+        // After a bare chapter heading, the next thing to write is its text.
+        if doc.blocks.last().is_some_and(|b| b.kind == BlockKind::Chapter) {
+            doc.blocks.push(Block::new(BlockKind::Paragraph, ""));
+        }
+        let mut editor = Editor::new(doc);
+        editor.move_to(editor.end(), false);
+        let config = config(&project, common);
+        let sheet = Sheet::new(&editor, config);
+        let waker = ctx.clone();
+        let mut workspace = Self {
+            sheet,
+            canvas: Canvas::default(),
+            proofer: Proofer::new(move || waker.request_repaint()),
+            tab: Tab::Outline,
+            outline: Vec::new(),
+            words: 0,
+            names: Vec::new(),
+            counted: None,
+            saved: editor.version(),
+            checked: None,
+            vocabulary: 0,
+            edited_at: f64::NEG_INFINITY,
+            seen_version: editor.version(),
+            save_failed: false,
+            note: None,
+            note_edited_at: None,
+            naming: false,
+            details: false,
+            exporting: false,
+            find: None,
+            project,
+            editor,
+        };
+        workspace.recount();
+        workspace.canvas.reveal(true);
+        workspace
+    }
+
+    pub fn medium(&self) -> Medium {
+        self.project.meta.medium
+    }
+
+    pub fn title(&self) -> &str {
+        self.project.meta.display_title()
+    }
+
+    fn recount(&mut self) {
+        if self.counted == Some(self.editor.version()) {
+            return;
+        }
+        self.counted = Some(self.editor.version());
+        self.outline = self.editor.doc().outline();
+        self.words = self.editor.doc().word_count();
+        self.project.progress.count(self.words, today());
+        self.names = self
+            .project
+            .notes
+            .iter()
+            .filter(|n| n.kind == NoteKind::Character)
+            .map(|n| n.title.clone())
+            .collect();
+    }
+
+    // ---- Saving and checking ----------------------------------------------
+
+    /// Writes everything that has changed.
+    pub fn save(&mut self) -> Result<Saved> {
+        self.save_failed = true;
+        self.recount();
+        self.save_open_note()?;
+        let saved = self.project.save_document(self.editor.doc())?;
+        let pages = self.sheet.fresh(&self.editor).pages.len();
+        let meta = &mut self.project.meta;
+        if (meta.words, meta.pages) != (self.words, pages) {
+            (meta.words, meta.pages) = (self.words, pages);
+            self.project.save_meta()?;
+        }
+        if saved != Saved::Unchanged {
+            self.project.save_progress()?;
+        }
+        self.saved = self.editor.version();
+        self.save_failed = false;
+        Ok(saved)
+    }
+
+    fn save_open_note(&mut self) -> Result<()> {
+        if self.note_edited_at.is_some()
+            && let Some(at) = self.note
+        {
+            self.project.save_note(at)?;
+            self.note_edited_at = None;
+        }
+        Ok(())
+    }
+
+    fn save_and_tell(&mut self, common: &mut Common) -> bool {
+        match self.save() {
+            Ok(Saved::KeptOther(path)) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                common.say_file(
+                    format!("Another program had changed this manuscript. Its version was kept as “{name}”."),
+                    path,
+                );
+                true
+            }
+            Ok(_) => true,
+            Err(e) => {
+                common.fail(format!("Not saved: {e:#}"));
+                false
+            }
+        }
+    }
+
+    fn background(&mut self, ctx: &Context, common: &mut Common) {
+        let now = ctx.input(|i| i.time);
+        if self.seen_version != self.editor.version() {
+            self.seen_version = self.editor.version();
+            self.edited_at = now;
+        }
+        let quiet_for = now - self.edited_at;
+        self.recount();
+
+        let unsaved = self.saved != self.editor.version();
+        let note_ready = self.note_edited_at.is_some_and(|t| now - t >= SAVE_AFTER);
+        // After a failure, wait a while before trying again.
+        let patience = if self.save_failed { 15.0 } else { SAVE_AFTER };
+        let left_window = ctx.input(|i| !i.focused) && !self.save_failed;
+        if (unsaved && (quiet_for >= patience || left_window)) || note_ready {
+            if !self.save_and_tell(common) {
+                self.edited_at = now;
+            }
+        } else if unsaved || self.note_edited_at.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(300));
+        }
+
+        self.proofer.collect();
+        let settings = &common.settings;
+        let wanted = (self.editor.version(), self.vocabulary * 4 + u64::from(settings.grammar) * 2);
+        if settings.spelling && self.checked != Some(wanted) {
+            if quiet_for >= CHECK_AFTER {
+                self.checked = Some(wanted);
+                let names = name_words(
+                    self.project
+                        .names()
+                        .chain(settings.dictionary.iter().map(String::as_str))
+                        .chain(self.editor.doc().speakers().iter().map(String::as_str)),
+                );
+                // Check around the cursor first, then outwards.
+                let blocks = &self.editor.doc().blocks;
+                let here = self.editor.sel.head.block;
+                let after = blocks[here..].iter().map(Some);
+                let mut before = blocks[..here].iter().rev();
+                let nearest = after
+                    .chain(std::iter::repeat(None))
+                    .take(blocks.len())
+                    .flat_map(|b| [b, before.next()])
+                    .flatten();
+                self.proofer.request(nearest, names, settings.grammar);
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            }
+        }
+    }
+
+    // ---- The screen -------------------------------------------------------
+
+    /// Returns true when the writer goes back to the library.
+    pub fn show(&mut self, ui: &mut Ui, common: &mut Common) -> bool {
+        let ctx = ui.ctx().clone();
+        let mut leave = false;
+        self.editor.smart_punctuation =
+            common.settings.smart_punctuation && self.medium() == Medium::Novel;
+        self.sheet.configure(&self.editor, config(&self.project, common));
+        self.shortcuts(&ctx, common);
+
+        let p = common.palette;
+        let bar = Frame::new().fill(p.desk).inner_margin(Margin::symmetric(14, 8));
+        if !common.focus {
+            Panel::top("bar").frame(bar).show_separator_line(false).show(ui, |ui| {
+                leave = self.top_bar(ui, common);
+            });
+            Panel::bottom("status")
+                .frame(bar.inner_margin(Margin::symmetric(14, 5)))
+                .show_separator_line(false)
+                .show(ui, |ui| self.status(ui, common));
+            if common.settings.sidebar {
+                Panel::left("sidebar")
+                    .frame(Frame::new().fill(p.desk).inner_margin(Margin::symmetric(12, 6)))
+                    .show_separator_line(false)
+                    .default_size(230.0)
+                    .size_range(170.0..=380.0)
+                    .show(ui, |ui| self.sidebar(ui, common));
+            }
+            if self.note.is_some() {
+                Panel::right("note")
+                    .frame(Frame::new().fill(p.page).inner_margin(Margin::same(16)))
+                    .default_size(300.0)
+                    .size_range(220.0..=520.0)
+                    .show(ui, |ui| self.note_panel(ui, common));
+            }
+        }
+        if self.find.is_some() {
+            Panel::top("find")
+                .frame(bar.inner_margin(Margin::symmetric(14, 6)))
+                .show_separator_line(false)
+                .show(ui, |ui| self.find_bar(ui, common));
+        }
+        self.update_matches();
+
+        egui::CentralPanel::no_frame().frame(Frame::new().fill(p.desk)).show(ui, |ui| {
+            let view = View {
+                palette: &p,
+                zoom: common.settings.zoom,
+                dim: common.focus && common.settings.dim,
+                typewriter: common.settings.typewriter || common.focus,
+                proofer: common.settings.spelling.then_some(&self.proofer),
+                matches: self.find.as_ref().map_or(&[], |f| &f.matches),
+                names: &self.names,
+            };
+            let asks = self.canvas.show(ui, &mut self.editor, &mut self.sheet, &view);
+            for ask in asks {
+                self.answer(ask, common);
+            }
+        });
+
+        self.details_dialog(&ctx, common);
+        self.export_dialog(&ctx, common);
+        self.background(&ctx, common);
+        leave && self.save_and_tell(common)
+    }
+
+    fn answer(&mut self, ask: Ask, common: &mut Common) {
+        match ask {
+            Ask::Zoom(by) => {
+                let zoom = if by == 0.0 { 1.0 } else { common.settings.zoom * by };
+                common.settings.zoom = zoom.clamp(0.5, 3.0);
+                self.canvas.reveal(false);
+            }
+            Ask::Learn { word, everywhere } => {
+                let list = if everywhere {
+                    &mut common.settings.dictionary
+                } else {
+                    &mut self.project.meta.dictionary
+                };
+                if !list.contains(&word) {
+                    list.push(word);
+                    list.sort_by_key(|w| w.to_lowercase());
+                }
+                self.vocabulary += 1;
+                if !everywhere && let Err(e) = self.project.save_meta() {
+                    common.fail(format!("Could not remember that word: {e:#}"));
+                }
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &Context, common: &mut Common) {
+        let pressed = |m: Modifiers, key: Key| ctx.input_mut(|i| i.consume_key(m, key));
+        if pressed(Modifiers::COMMAND, Key::S) && self.save_and_tell(common) {
+            common.say("Saved");
+        }
+        if pressed(Modifiers::COMMAND, Key::F) {
+            self.open_find(false);
+        }
+        if pressed(Modifiers::COMMAND, Key::H) {
+            self.open_find(true);
+        }
+        if pressed(Modifiers::COMMAND, Key::E) {
+            self.exporting = true;
+        }
+        if pressed(Modifiers::COMMAND, Key::Backslash) {
+            common.settings.sidebar = !common.settings.sidebar;
+        }
+        if pressed(Modifiers::NONE, Key::F11) {
+            common.set_focus(ctx, !common.focus);
+            self.canvas.reveal(true);
+        }
+        // Esc first closes what is open on top, then leaves focus mode.
+        let busy = self.details || self.exporting || common.preferences_open
+            || egui::Popup::is_any_open(ctx);
+        if !busy && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if self.find.take().is_some() {
+                self.canvas.reveal(false);
+            } else if common.focus {
+                common.set_focus(ctx, false);
+                self.canvas.reveal(true);
+            }
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut Ui, common: &mut Common) -> bool {
+        let mut leave = false;
+        ui.horizontal(|ui| {
+            leave = quiet(ui, "‹  Projects").clicked();
+            let toggle = quiet(ui, if common.settings.sidebar { "Hide sidebar" } else { "Show sidebar" });
+            if toggle.clicked() {
+                common.settings.sidebar = !common.settings.sidebar;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if quiet(ui, "Preferences").clicked() {
+                    common.preferences_open = !common.preferences_open;
+                }
+                if quiet(ui, "Export").clicked() {
+                    self.exporting = true;
+                }
+                if quiet(ui, "Focus").on_hover_text("Only the page (F11)").clicked() {
+                    common.set_focus(ui.ctx(), true);
+                    self.canvas.reveal(true);
+                }
+            });
+            // The title sits in the middle of the window, whatever is beside it.
+            let bar = ui.max_rect();
+            let name = RichText::new(self.project.meta.display_title()).font(serif(18.0));
+            let width = (bar.width() - 520.0).clamp(80.0, 420.0);
+            let spot = Rect::from_center_size(bar.center(), vec2(width, bar.height()));
+            let button = Button::new(name).frame_when_inactive(false).truncate();
+            if ui.place(spot, button).on_hover_text("Title page, format and target").clicked() {
+                self.details = true;
+            }
+        });
+        leave
+    }
+
+    fn status(&mut self, ui: &mut Ui, common: &mut Common) {
+        ui.horizontal(|ui| {
+            ui.style_mut().text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(12.5));
+            ui.style_mut().text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(12.5));
+            let kind = self.editor.kind();
+            let menu = quiet_menu(ui, kind.label(), |ui| {
+                for (i, k) in self.medium().kinds().iter().enumerate() {
+                    let button = Button::new(k.label())
+                        .selected(*k == kind)
+                        .shortcut_text(format!("Ctrl+{}", i + 1));
+                    if ui.add(button).clicked() {
+                        self.editor.set_kind(*k);
+                        self.canvas.reveal(false);
+                        ui.close();
+                    }
+                }
+            });
+            menu.on_hover_text("What this paragraph is");
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let state = if self.save_failed {
+                    RichText::new("Not saved").color(common.palette.spelling)
+                } else if self.saved != self.editor.version() {
+                    RichText::new("Saving…").weak()
+                } else {
+                    RichText::new("Saved").weak()
+                };
+                ui.label(state);
+                ui.weak("·");
+                self.goal(ui, common);
+                ui.weak("·");
+                let layout = self.sheet.fresh(&self.editor);
+                let page = layout.caret(self.editor.sel.head).page + 1;
+                ui.weak(format!("Page {} of {}", number(page), number(layout.pages.len())));
+                ui.weak("·");
+                let chosen: usize = self
+                    .editor
+                    .selected()
+                    .iter()
+                    .map(|b| scrypted_core::model::count_words(b.chars()))
+                    .sum();
+                ui.weak(if chosen > 0 {
+                    format!("{} of {}", number(chosen), count(self.words, "word", "words"))
+                } else {
+                    count(self.words, "word", "words")
+                });
+            });
+        });
+    }
+
+    fn goal(&mut self, ui: &mut Ui, common: &mut Common) {
+        let p = common.palette;
+        let goal = common.settings.daily_goal;
+        let done = self.project.progress.on(today());
+        let text = if goal > 0 {
+            format!("{} / {} today", number(done), number(goal))
+        } else {
+            format!("{} today", number(done))
+        };
+        let met = goal > 0 && done >= goal;
+        let text = RichText::new(text).color(if met { p.grammar } else { p.faint });
+        quiet_menu(ui, text, |ui| {
+            ui.set_width(250.0);
+            ui.label(title("Progress", 18.0));
+            self.fortnight(ui, common);
+            if goal > 0 {
+                let streak = self.project.progress.streak(goal, today());
+                if streak > 0 {
+                    ui.weak(format!("{} in a row on target", count(streak, "day", "days")));
+                }
+            }
+            let target = self.project.meta.target;
+            if target > 0 {
+                ui.add_space(6.0);
+                let part = self.words as f32 / target as f32;
+                ui.add(egui::ProgressBar::new(part.min(1.0)).desired_height(6.0).fill(p.accent));
+                ui.weak(format!(
+                    "{} of {} words, {:.0}%",
+                    number(self.words),
+                    number(target),
+                    (part * 100.0).floor()
+                ));
+            }
+            ui.add_space(6.0);
+            crate::widgets::row(ui, "Words a day", |ui| {
+                let goal = &mut common.settings.daily_goal;
+                ui.add(egui::DragValue::new(goal).range(0..=20_000).speed(10.0));
+            });
+        });
+    }
+
+    /// The last fourteen days as small bars, with the goal as a line.
+    fn fortnight(&self, ui: &mut Ui, common: &Common) {
+        let p = common.palette;
+        let goal = common.settings.daily_goal;
+        let days: Vec<usize> = (0..14)
+            .rev()
+            .filter_map(|n| today().checked_sub_days(Days::new(n)))
+            .map(|d| self.project.progress.on(d))
+            .collect();
+        let most = days.iter().copied().max().unwrap_or(0).max(goal).max(1) as f32;
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+        let step = rect.width() / 14.0;
+        for (i, words) in days.iter().enumerate() {
+            let height = (*words as f32 / most * rect.height()).max(2.0);
+            let left = rect.left() + i as f32 * step;
+            let bar = Rect::from_min_max(
+                pos2(left + 2.0, rect.bottom() - height),
+                pos2(left + step - 2.0, rect.bottom()),
+            );
+            let met = goal > 0 && *words >= goal;
+            ui.painter().rect_filled(bar, 2.0, if met { p.accent } else { p.line });
+        }
+        if goal > 0 {
+            let y = rect.bottom() - goal as f32 / most * rect.height();
+            ui.painter().hline(rect.x_range(), y, Stroke::new(1.0, p.faint));
+        }
+        if let Some(at) = response.hover_pos() {
+            let i = (((at.x - rect.left()) / step) as usize).min(13);
+            let day = today() - Days::new(13 - i as u64);
+            response.on_hover_text(format!(
+                "{}: {}",
+                day.format("%-d %B"),
+                count(days[i], "word", "words")
+            ));
+        }
+    }
+
+    // ---- Sidebar ----------------------------------------------------------
+
+    fn sidebar(&mut self, ui: &mut Ui, common: &mut Common) {
+        ui.horizontal(|ui| {
+            for (tab, name) in [(Tab::Outline, "Outline"), (Tab::Notes, "Notes")] {
+                if ui.selectable_label(self.tab == tab, name).clicked() {
+                    self.tab = tab;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.tab {
+            Tab::Outline => self.outline_list(ui, common),
+            Tab::Notes => self.notes_list(ui, common),
+        });
+    }
+
+    fn outline_list(&mut self, ui: &mut Ui, common: &Common) {
+        let p = common.palette;
+        let here = self.editor.sel.head.block;
+        let current = self.outline.iter().rposition(|item| item.block <= here);
+        let mut go = None;
+        let mut shift: Option<(usize, usize)> = None;
+        let mut number_of = 0;
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for (i, item) in self.outline.iter().enumerate() {
+            let name = if item.title.is_empty() { "Untitled" } else { &item.title };
+            let mut text = RichText::new(name);
+            if item.title.is_empty() {
+                text = text.italics().color(p.faint);
+            }
+            if self.medium() == Medium::Screenplay && item.level == 0 {
+                number_of += 1;
+                text = RichText::new(format!("{number_of}  {name}")).size(12.5);
+            }
+            if item.level > 0 {
+                text = text.size(12.5).color(p.faint);
+            }
+            let response = ui
+                .horizontal(|ui| {
+                    ui.add_space(item.level as f32 * 14.0);
+                    let button = entry(text, current == Some(i), ui.available_width());
+                    ui.add(button.sense(Sense::click_and_drag()))
+                })
+                .inner;
+            let end = self.editor.doc().section_end(item.block);
+            if response.clicked() {
+                go = Some(item.block);
+            }
+            response.dnd_set_drag_payload(item.block);
+            if let Some(held) = response.dnd_hover_payload::<usize>()
+                && *held != item.block
+            {
+                // Dropping on the lower half puts it after this one.
+                let below = ui.input(|input| input.pointer.interact_pos())
+                    .is_some_and(|at| at.y > response.rect.center().y);
+                let y = if below { response.rect.bottom() } else { response.rect.top() };
+                ui.painter().hline(response.rect.x_range(), y, Stroke::new(2.0, p.accent));
+                if let Some(held) = response.dnd_release_payload::<usize>() {
+                    shift = Some((*held, if below { end } else { item.block }));
+                }
+            }
+            response.context_menu(|ui| {
+                let peers: Vec<usize> = self
+                    .outline
+                    .iter()
+                    .filter(|o| o.level == item.level)
+                    .map(|o| o.block)
+                    .collect();
+                let at = peers.iter().position(|b| *b == item.block).unwrap_or(0);
+                if ui.add_enabled(at > 0, Button::new("Move up")).clicked() {
+                    shift = Some((item.block, peers[at - 1]));
+                }
+                if ui.add_enabled(at + 1 < peers.len(), Button::new("Move down")).clicked() {
+                    shift = Some((item.block, self.editor.doc().section_end(peers[at + 1])));
+                }
+            });
+            response.on_hover_text(count(item.words, "word", "words"));
+        }
+        if self.outline.is_empty() {
+            ui.weak(match self.medium() {
+                Medium::Novel => "Chapters appear here.",
+                Medium::Screenplay => "Scenes appear here.",
+            });
+        }
+        ui.add_space(8.0);
+        let label = match self.medium() {
+            Medium::Novel => "+  Chapter",
+            Medium::Screenplay => "+  Scene",
+        };
+        if quiet(ui, RichText::new(label).color(p.accent)).clicked() {
+            let chapters = self.outline.iter().filter(|o| o.level == 0).count();
+            match self.medium() {
+                Medium::Novel => self.editor.add_section(&format!("Chapter {}", ordinal(chapters + 1))),
+                Medium::Screenplay => self.editor.add_section(""),
+            }
+            self.canvas.reveal(true);
+        }
+        if let Some((from, to)) = shift {
+            self.editor.move_section(from, to);
+            self.canvas.reveal(true);
+        }
+        if let Some(block) = go {
+            self.editor.move_to(Pos::new(block, 0), false);
+            self.canvas.reveal(true);
+        }
+    }
+
+    fn notes_list(&mut self, ui: &mut Ui, common: &mut Common) {
+        let p = common.palette;
+        ui.spacing_mut().item_spacing.y = 1.0;
+        let mut open = None;
+        let mut add = None;
+        for kind in NoteKind::ALL {
+            ui.label(RichText::new(kind.label()).font(serif(16.0)));
+            for (i, note) in self.project.notes.iter().enumerate().filter(|(_, n)| n.kind == kind) {
+                let name = if note.title.trim().is_empty() { "Untitled" } else { &note.title };
+                let on = self.note == Some(i);
+                if ui.add(entry(name, on, ui.available_width())).clicked() {
+                    open = Some(i);
+                }
+            }
+            let label = RichText::new(format!("+  Add a {}", kind.singular())).size(12.5).color(p.accent);
+            if quiet(ui, label).clicked() {
+                add = Some(kind);
+            }
+            ui.add_space(12.0);
+        }
+        if (open.is_some() || add.is_some())
+            && let Err(e) = self.save_open_note()
+        {
+            return common.fail(format!("Not saved: {e:#}"));
+        }
+        if open.is_some() {
+            self.note = open;
+        }
+        if let Some(kind) = add {
+            match self.project.add_note(kind, &format!("New {}", kind.singular())) {
+                Ok(at) => {
+                    self.note = Some(at);
+                    self.naming = true;
+                    self.vocabulary += 1;
+                    self.counted = None;
+                }
+                Err(e) => common.fail(format!("Could not add it: {e:#}")),
+            }
+        }
+    }
+
+    fn note_panel(&mut self, ui: &mut Ui, common: &mut Common) {
+        let Some(at) = self.note else { return };
+        let mut close = false;
+        let mut delete = false;
+        ui.horizontal(|ui| {
+            ui.weak(self.project.notes[at].kind.label());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close = quiet(ui, "Close").clicked();
+                delete = quiet(ui, "Delete").on_hover_text("Moves it to the recycle bin").clicked();
+            });
+        });
+        let note = &mut self.project.notes[at];
+        let name = ui.add(
+            egui::TextEdit::singleline(&mut note.title)
+                .font(serif(22.0))
+                .hint_text("Name")
+                .frame(Frame::NONE)
+                .desired_width(f32::INFINITY),
+        );
+        // As on the page, keep asking for the keyboard until it is ours. Then
+        // select the stand-in name, ready to be typed over.
+        if self.naming {
+            if name.has_focus() {
+                self.naming = false;
+                let mut state = TextEditState::load(ui.ctx(), name.id).unwrap_or_default();
+                let all = CCursorRange::select_all_str(&note.title);
+                state.cursor.set_char_range(Some(all));
+                state.store(ui.ctx(), name.id);
+            } else {
+                name.request_focus();
+            }
+            ui.ctx().request_repaint();
+        }
+        let mut changed = name.changed();
+        let renamed = changed;
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let body = egui::TextEdit::multiline(&mut note.body)
+                .font(serif(17.0))
+                .hint_text("Anything worth remembering…")
+                .frame(Frame::NONE)
+                .desired_width(f32::INFINITY)
+                .desired_rows(20);
+            changed |= ui.add(body).changed();
+        });
+        if changed {
+            self.note_edited_at = Some(ui.input(|i| i.time));
+        }
+        if renamed {
+            self.vocabulary += 1;
+            self.counted = None;
+        }
+        if delete {
+            match self.project.delete_note(at) {
+                Ok(()) => {
+                    self.note = None;
+                    self.note_edited_at = None;
+                    self.counted = None;
+                    common.say("Moved to the recycle bin");
+                }
+                Err(e) => common.fail(format!("{e:#}")),
+            }
+        } else if close {
+            match self.save_open_note() {
+                Ok(()) => self.note = None,
+                Err(e) => common.fail(format!("Not saved: {e:#}")),
+            }
+            self.canvas.reveal(false);
+        }
+    }
+
+    // ---- Finding ----------------------------------------------------------
+
+    fn open_find(&mut self, replacing: bool) {
+        let selected = self.editor.selected();
+        let query = match &selected[..] {
+            [one] if one.len() < 80 => one.text(),
+            _ => self.find.as_ref().map(|f| f.query.clone()).unwrap_or_default(),
+        };
+        let with = self.find.take().map(|f| f.with).unwrap_or_default();
+        self.find = Some(Find {
+            query,
+            with,
+            match_case: false,
+            replacing,
+            matches: Vec::new(),
+            seen: None,
+            grab_focus: true,
+        });
+    }
+
+    fn update_matches(&mut self) {
+        let Some(find) = &mut self.find else { return };
+        let key = (self.editor.version(), find.query.clone(), find.match_case);
+        if find.seen.as_ref() != Some(&key) {
+            find.matches = self.editor.find_all(&find.query, find.match_case);
+            find.seen = Some(key);
+        }
+    }
+
+    fn find_bar(&mut self, ui: &mut Ui, common: &mut Common) {
+        let Some(find) = &mut self.find else { return };
+        let mut step: Option<isize> = None;
+        let mut close = false;
+        let (mut replace, mut replace_all) = (false, false);
+        let (start, end) = self.editor.sel.range();
+        let current = find
+            .matches
+            .iter()
+            .position(|m| (Pos::new(m.block, m.start), Pos::new(m.block, m.end)) == (start, end));
+        ui.horizontal(|ui| {
+            let query = ui.add(
+                egui::TextEdit::singleline(&mut find.query)
+                    .id(Id::unique("find-query"))
+                    .hint_text("Find")
+                    .desired_width(200.0),
+            );
+            if std::mem::take(&mut find.grab_focus) {
+                query.request_focus();
+            }
+            if query.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                step = Some(if ui.input(|i| i.modifiers.shift) { -1 } else { 1 });
+                query.request_focus();
+            }
+            if find.replacing {
+                ui.add(
+                    egui::TextEdit::singleline(&mut find.with)
+                        .hint_text("Replace with")
+                        .desired_width(200.0),
+                );
+                replace = ui.add_enabled(current.is_some(), Button::new("Replace")).clicked();
+                replace_all =
+                    ui.add_enabled(!find.matches.is_empty(), Button::new("Replace all")).clicked();
+            }
+            let any = !find.matches.is_empty();
+            if ui.add_enabled(any, Button::new("‹")).on_hover_text("Previous").clicked() {
+                step = Some(-1);
+            }
+            if ui.add_enabled(any, Button::new("›")).on_hover_text("Next").clicked() {
+                step = Some(1);
+            }
+            ui.checkbox(&mut find.match_case, "Match case");
+            if !find.query.is_empty() {
+                ui.weak(match (current, find.matches.len()) {
+                    (_, 0) => "Nothing found".to_owned(),
+                    (Some(i), n) => format!("{} of {}", number(i + 1), number(n)),
+                    (None, n) => count(n, "match", "matches"),
+                });
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                close = quiet(ui, "Close").clicked();
+            });
+        });
+        if replace && let Some(i) = current {
+            let m = find.matches[i];
+            self.editor.replace_span(m.block, m.start, m.end, &find.with);
+            step = Some(1);
+        }
+        if replace_all {
+            let n = self.editor.replace_all(&find.query, find.match_case, &find.with);
+            common.say(format!("Replaced {}. Ctrl+Z undoes it.", count(n, "match", "matches")));
+        }
+        self.update_matches();
+        if let (Some(step), Some(find)) = (step, &self.find)
+            && !find.matches.is_empty()
+        {
+            let here = self.editor.sel.head;
+            let (start, _) = self.editor.sel.range();
+            let n = find.matches.len();
+            let i = if step > 0 {
+                find.matches.iter().position(|m| Pos::new(m.block, m.start) >= here).unwrap_or(0)
+            } else {
+                find.matches
+                    .iter()
+                    .rposition(|m| Pos::new(m.block, m.start) < start)
+                    .unwrap_or(n - 1)
+            };
+            let m = find.matches[i];
+            self.editor.select(Pos::new(m.block, m.start), Pos::new(m.block, m.end));
+            self.canvas.look();
+        }
+        if close {
+            self.find = None;
+            self.canvas.reveal(false);
+        }
+    }
+
+    // ---- Dialogs ----------------------------------------------------------
+
+    fn details_dialog(&mut self, ctx: &Context, common: &mut Common) {
+        if !self.details {
+            return;
+        }
+        let before = self.project.meta.clone();
+        let meta = &mut self.project.meta;
+        let mut done = false;
+        done |= dialog(ctx, "details", "About this project", 420.0, |ui| {
+            field(ui, "Title", &mut meta.title, "Untitled");
+            field(ui, "Written by", &mut meta.author, "Your name");
+            let credit = if meta.medium == Medium::Screenplay { "Written by" } else { "by" };
+            field(ui, "Credit on the title page", &mut meta.credit, credit);
+            ui.weak("Contact details on the title page");
+            ui.add(
+                egui::TextEdit::multiline(&mut meta.contact)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Email, phone, agent"),
+            );
+            ui.add_space(6.0);
+            page_choices(ui, meta);
+            crate::widgets::row(ui, "Target length in words", |ui| {
+                ui.add(egui::DragValue::new(&mut meta.target).range(0..=2_000_000).speed(100.0));
+            });
+            if !meta.dictionary.is_empty() {
+                ui.collapsing("Words added to this project", |ui| {
+                    let mut forget = None;
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, word) in meta.dictionary.iter().enumerate() {
+                            if ui.button(format!("{word}  ×")).clicked() {
+                                forget = Some(i);
+                            }
+                        }
+                    });
+                    if let Some(i) = forget {
+                        meta.dictionary.remove(i);
+                    }
+                });
+            }
+            ui.add_space(12.0);
+            done |= primary(ui, &common.palette, "Done").clicked();
+        });
+        if self.project.meta != before {
+            self.vocabulary += 1;
+        }
+        if done {
+            self.details = false;
+            self.canvas.reveal(false);
+            // The Fountain title page repeats these, so save the text too.
+            if let Err(e) = self.project.save_meta() {
+                common.fail(format!("Not saved: {e:#}"));
+            } else {
+                self.save_and_tell(common);
+            }
+        }
+    }
+
+    fn export_dialog(&mut self, ctx: &Context, common: &mut Common) {
+        if !self.exporting {
+            return;
+        }
+        let mut chosen = None;
+        let mut close = false;
+        close |= dialog(ctx, "export", "Export", 400.0, |ui| {
+            for format in Format::all_for(self.medium()) {
+                ui.horizontal(|ui| {
+                    if ui.add_sized([110.0, 32.0], Button::new(format.label())).clicked() {
+                        chosen = Some(*format);
+                    }
+                    ui.add(egui::Label::new(RichText::new(format.description()).weak()).wrap());
+                });
+            }
+            ui.add_space(10.0);
+            close |= quiet(ui, "Cancel").clicked();
+        });
+        if let Some(format) = chosen {
+            let name = safe_name(self.project.meta.display_title());
+            let path = rfd::FileDialog::new()
+                .set_file_name(format!("{name}.{}", format.extension()))
+                .add_filter(format.label(), &[format.extension()])
+                .save_file();
+            if let Some(path) = path {
+                close = true;
+                match self.export(format, &path) {
+                    Ok(()) => {
+                        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        common.say_file(format!("Exported {file}"), path);
+                    }
+                    Err(e) => common.fail(format!("Could not export: {e:#}")),
+                }
+            }
+        }
+        if close {
+            self.exporting = false;
+            self.canvas.reveal(false);
+        }
+    }
+
+    fn export(&self, format: Format, path: &PathBuf) -> Result<()> {
+        let bytes = export(format, self.editor.doc(), self.sheet.config(), &self.project.meta)?;
+        write_atomic(path, &bytes)
+    }
+}
+
+fn config(project: &Project, common: &mut Common) -> Config {
+    let meta = &project.meta;
+    let font = common.font(meta.medium);
+    Config {
+        medium: meta.medium,
+        paper: meta.paper,
+        format: meta.format,
+        font,
+        font_size: common.settings.font(meta.medium).1,
+        spacing: common.settings.spacing,
+        title: meta.title.clone(),
+        author: meta.author.clone(),
+    }
+}
+
+/// Chapter One, Chapter Two… and figures once words get unwieldy.
+fn ordinal(n: usize) -> String {
+    const ONES: [&str; 20] = [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen",
+        "Nineteen",
+    ];
+    const TENS: [&str; 10] =
+        ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+    match n {
+        0..20 => ONES[n].to_owned(),
+        20..100 if n % 10 == 0 => TENS[n / 10].to_owned(),
+        20..100 => format!("{}-{}", TENS[n / 10], ONES[n % 10]),
+        _ => n.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chapters_are_numbered_in_words() {
+        assert_eq!(ordinal(1), "One");
+        assert_eq!(ordinal(20), "Twenty");
+        assert_eq!(ordinal(42), "Forty-Two");
+        assert_eq!(ordinal(101), "101");
+    }
+}
