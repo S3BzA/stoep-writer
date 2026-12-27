@@ -25,6 +25,7 @@ if ($LASTEXITCODE) { throw 'The build failed.' }
 
 $name = "stoep-writer-$version-windows-x64"
 $files = "$root\LICENSE.md", "$root\THIRD_PARTY_LICENCES.txt", "$build\$triple\release\stoep-writer.exe"
+$null = New-Item -ItemType Directory $out -Force
 Remove-Item "$out\$name.zip*" -Force
 
 # Files carry the time of the commit, so the zip is repeatable too.
