@@ -62,6 +62,13 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 
 It cannot open Word, Scrivener or Final Draft files yet. You can paste text into it.
 
+## Planned
+
+- **More languages.** Spelling and grammar for other languages, besides South African English.
+- **Share.** Turn a poem, or a quote from your book, into a beautiful picture to post online.
+
+There are no dates for these yet.
+
 ## Keys
 
 | Key | Does |
