@@ -93,6 +93,14 @@ pub fn field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) -> Respon
     .labelled_by(name.id)
 }
 
+/// Tells screen readers what a field without a visible label is for.
+pub fn name_field(field: &Response, name: &str, value: &str) {
+    field.widget_info(|| egui::WidgetInfo {
+        label: Some(name.to_owned()),
+        ..egui::WidgetInfo::text_edit(true, value, value, "")
+    });
+}
+
 /// Lets the writer pick one of a few options side by side.
 pub fn choices<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
     let mut changed = false;

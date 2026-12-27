@@ -13,6 +13,7 @@ It is a native desktop application written in Rust, with South African English s
 - **Many projects.** Each has its own card, notes, daily progress and word target.
 - **Outline.** Jump between chapters or scenes, and drag them into a new order.
 - **Characters, places and notes** beside the page. Character names complete themselves in scripts and are never marked as misspelt.
+- **Comments** on any words, as a to-do list for yourself: search them, jump between them, link them to notes and tick them off. They are never exported.
 - **A plan** for each story: a mind map of ideas joined by lines, where your characters, places and notes can stand too.
 - **Focus mode** hides everything but the page and fades all but the current paragraph.
 - **Guides**: Help on the first screen, a screenplay cheat sheet that stays open while you write, and a Formatting Guide that shows what each book format is for.
@@ -41,6 +42,8 @@ To build the same package that people download, which runs on any 64-bit Windows
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline |
 | Shift+Enter | New line within a paragraph |
 | F2 | Plan the story as a mind map |
+| Ctrl+M | Comment on the selected words |
+| F4, Shift+F4 | Next comment, the one before |
 | Ctrl+F, Ctrl+H | Find, replace |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+E | Export |
@@ -61,6 +64,7 @@ The Long Dry/
   manuscript.md         the text: Markdown for books, Fountain for scripts
   project.toml          title page, page format, word target
   plan.toml             the mind map, once there is one
+  comments.toml         your comments, once there are any
   progress.toml         words written per day
   notes/                one Markdown file for each note
 ```

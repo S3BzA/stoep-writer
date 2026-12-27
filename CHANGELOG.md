@@ -5,6 +5,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 ## 0.2.0
 
 - **Plan** your story as a mind map: ideas on cards, joined by lines, with your characters, places and notes among them.
+- **Comments**: select some words and leave yourself a reminder such as “Make this less wordy”. Comments stay with their words as you edit. Search them in the sidebar, jump from one to the next, link them to your notes and tick them off. They are never printed or exported.
 - New projects show exactly where they will be saved. You can change your main folder right there, and your existing projects can move along with it.
 - Stoep Writer asks for your name the first time, then greets you by it: good morning, afternoon or evening. New projects use it as the author, and any project can have a different one.
 - Zoom buttons at the bottom right of every project, with the current level and a way back to 100%.

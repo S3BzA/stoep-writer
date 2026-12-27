@@ -279,6 +279,183 @@ fn colours_suit_a_page_with_writing_on_it() {
     }
 }
 
+const SHIFT: Modifiers = Modifiers::SHIFT;
+const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+
+#[test]
+fn comments_are_left_found_linked_and_ticked_off() {
+    for medium in ["Book", "Screenplay"] {
+        let mut rig = Rig::new();
+        rig.start(medium, "Karoo");
+        rig.click("Notes");
+        rig.click("+  Add a character");
+        rig.write("Thandi");
+        rig.click("Save");
+        rig.click("Comments");
+        assert!(rig.has("Only you see comments"));
+        rig.key(CTRL, Key::A);
+        rig.write("The kettle was singing on the old stove.\nNobody moved at all.\nRain.");
+        rig.shot(&format!("f0-comments-none-{}", medium.to_lowercase()));
+
+        // On the paragraph, with the keyboard only.
+        rig.key(Modifiers::NONE, Key::ArrowUp);
+        rig.key(CTRL, Key::M);
+        rig.write("Too vague?");
+        rig.key(Modifiers::NONE, Key::Enter);
+        assert!(!rig.has("New comment"));
+        // On chosen words, with a note.
+        rig.key(CTRL, Key::Home);
+        rig.key(CTRL_SHIFT, Key::ArrowRight);
+        rig.key(CTRL_SHIFT, Key::ArrowRight);
+        rig.click("+  Add a comment");
+        rig.write("Make this less wordy");
+        rig.click("+  Link a note");
+        rig.shot(&format!("f1-comment-link-{}", medium.to_lowercase()));
+        rig.click("Thandi");
+        rig.shot(&format!("f2-comment-new-{}", medium.to_lowercase()));
+        rig.click("Save");
+        assert!(rig.has("2 comments to come back to"));
+        rig.shot(&format!("f3-comments-{}", medium.to_lowercase()));
+
+        // The text can be typed on at once, and the comments stay in place.
+        rig.key(CTRL, Key::Home);
+        rig.write("Well. ");
+        let text = rig.manuscript("Karoo");
+        assert!(text.contains("Well. The kettle was"), "{text}");
+        assert!(!text.contains("wordy") && !text.contains("vague"), "{text}");
+        let file = std::fs::read_to_string(rig.folder("Karoo").join("comments.toml")).unwrap();
+        assert!(file.contains("quote = \"The kettle\""), "{file}");
+        assert!(file.contains("quote = \"Nobody moved at all.\""), "{file}");
+        assert!(file.contains("characters/New character.md"), "{file}");
+
+        // Jumping goes round in the order of the text.
+        rig.key(Modifiers::NONE, Key::F4);
+        assert!(rig.has("Comment 1 of 2"));
+        rig.shot(&format!("f4-comment-open-{}", medium.to_lowercase()));
+        rig.key(Modifiers::NONE, Key::F4);
+        assert!(rig.has("Comment 2 of 2"));
+        rig.key(SHIFT, Key::F4);
+        assert!(rig.has("Comment 1 of 2"));
+        rig.click("Next comment");
+        assert!(rig.has("Comment 2 of 2"));
+        rig.key(Modifiers::NONE, Key::Escape);
+        assert!(!rig.has("Comment 2 of 2"));
+
+        // Everything is there after opening it again.
+        let mut rig = rig.restart();
+        rig.click("Karoo");
+        if rig.has("Don’t show again") {
+            rig.click("Close");
+        }
+        rig.click("Comments");
+        rig.click("Find a comment");
+        rig.write("thandi");
+        assert!(rig.has("Go to: Make this") && !rig.has("Go to: Too vague"));
+        rig.key(CTRL, Key::A);
+        rig.write("moved");
+        assert!(!rig.has("Go to: Make this") && rig.has("Go to: Too vague"));
+        rig.shot(&format!("f5-comment-search-{}", medium.to_lowercase()));
+        rig.key(CTRL, Key::A);
+        rig.write("zebra");
+        assert!(rig.has("No comment says that"));
+        rig.key(CTRL, Key::A);
+        rig.key(Modifiers::NONE, Key::Backspace);
+
+        // From the list to the words, and what is typed there lands there.
+        rig.click("Go to: Too vague?");
+        assert!(rig.has("Comment 2 of 2"));
+        rig.write("Still, ");
+        assert!(rig.manuscript("Karoo").contains("Still, Nobody moved"));
+        // From a note to its comment.
+        rig.click("Notes");
+        rig.click("Thandi");
+        assert!(rig.has("In your comments"));
+        rig.shot(&format!("f6-note-comments-{}", medium.to_lowercase()));
+        rig.click("Make this less wordy");
+        assert!(rig.has("Comment 1 of 2"));
+        rig.screen.get_all_by_label("Mark as done").last().unwrap().click();
+        rig.settle();
+        assert!(rig.has("1 comment to come back to") && rig.has("Done (1)"));
+        rig.click("Done (1)");
+        rig.shot(&format!("f7-comment-done-{}", medium.to_lowercase()));
+        rig.click("Mark as not done");
+        assert!(rig.has("2 comments to come back to"));
+
+        // Deleted for good, and called off.
+        rig.click("Open comment: Too vague?");
+        rig.screen.get_all_by_label("Delete").last().unwrap().click();
+        rig.settle();
+        assert!(!rig.has("Too vague?"));
+        rig.key(CTRL, Key::M);
+        rig.write("Never mind");
+        rig.click("Cancel");
+        assert!(!rig.has("Never mind"));
+        rig.key(CTRL, Key::S);
+        let file = std::fs::read_to_string(rig.folder("Karoo").join("comments.toml")).unwrap();
+        assert_eq!(file.matches("[[comments]]").count(), 1, "{file}");
+    }
+}
+
+/// In every colour, the smallest window and focus mode.
+#[test]
+fn comments_suit_every_look() {
+    let mut rig = Rig::sized(vec2(720.0, 480.0));
+    rig.start("Screenplay", "Karoo");
+    rig.write("int. farmhouse kitchen - night\nThe kettle sings. Nobody moves.");
+    for text in ["Check the time of day", "Too quiet?"] {
+        rig.key(CTRL, Key::M);
+        rig.write(text);
+        rig.key(Modifiers::NONE, Key::Enter);
+    }
+    rig.click("Comments");
+    rig.key(Modifiers::NONE, Key::F4);
+    rig.shot("fa-comments-small");
+    rig.key(Modifiers::NONE, Key::F11);
+    rig.key(Modifiers::NONE, Key::F4);
+    assert!(rig.has("Comment 2 of 2"));
+    rig.shot("fb-comments-focus");
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.key(Modifiers::NONE, Key::Escape);
+    for tone in ["Midnight", "Phthalo", "Oxblood", "Sky"] {
+        rig.key(CTRL, Key::Comma);
+        rig.screen.get_by_label(tone).click_accesskit();
+        rig.settle();
+        rig.key(Modifiers::NONE, Key::Escape);
+        rig.key(Modifiers::NONE, Key::F4);
+        rig.shot(&format!("fc-comments-{}", tone.to_lowercase()));
+        rig.key(Modifiers::NONE, Key::Escape);
+    }
+}
+
+#[test]
+fn a_comment_goes_along_when_its_words_are_moved() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Karoo");
+    rig.write("The kettle sang.\nNobody moved.");
+    rig.key(Modifiers::NONE, Key::ArrowUp);
+    rig.key(CTRL, Key::M);
+    rig.write("Move this");
+    rig.key(Modifiers::NONE, Key::Enter);
+    rig.key(Modifiers::NONE, Key::Home);
+    rig.key(SHIFT, Key::End);
+    rig.screen.event(Event::Cut);
+    rig.settle();
+    rig.key(CTRL, Key::End);
+    rig.screen.event(Event::Paste("The kettle sang.".into()));
+    rig.settle();
+    rig.key(Modifiers::NONE, Key::F4);
+    rig.shot("f8-comment-moved");
+    assert!(!rig.has("have been deleted"));
+    rig.write("Then: ");
+    assert!(rig.manuscript("Karoo").contains("Nobody moved.Then: The kettle sang."));
+    // Deleting the words keeps the comment, and says so.
+    rig.key(CTRL, Key::A);
+    rig.key(Modifiers::NONE, Key::Backspace);
+    rig.key(Modifiers::NONE, Key::F4);
+    assert!(rig.has("The words have been deleted: “The kettle sang.”"));
+    rig.shot("f9-comment-words-gone");
+}
+
 #[test]
 fn enter_creates_the_project() {
     let mut rig = Rig::new();
@@ -439,6 +616,7 @@ fn help_explains_saving_and_the_rest() {
         "Saving",
         "Formatting",
         "Outline and notes",
+        "Comments",
         "Planning",
         "Focus and goals",
         "Spelling",

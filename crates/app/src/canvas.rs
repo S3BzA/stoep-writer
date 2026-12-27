@@ -5,8 +5,9 @@ use eframe::egui::{
     Modifiers, Painter, Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, text::TextFormat, vec2,
 };
-use stoep_core::editor::{Editor, Match, Pos};
+use stoep_core::editor::{CutMarks, Editor, Match, Pos};
 use stoep_core::layout::{Config, Engine, Layout};
+use stoep_core::marks::Mark;
 use stoep_core::model::{Block, Medium, Style};
 use stoep_core::proof::{Issue, IssueKind, Proofer};
 
@@ -56,7 +57,15 @@ impl Sheet {
     }
 }
 
+/// A comment on the page.
+pub struct Remark {
+    pub mark: Mark,
+    pub text: String,
+    pub open: bool,
+}
+
 pub struct View<'a> {
+    pub remarks: &'a [Remark],
     pub palette: &'a Palette,
     pub zoom: f32,
     /// Fade every paragraph but the current one.
@@ -70,8 +79,14 @@ pub struct View<'a> {
 
 /// Something the writer asked for that the canvas cannot do by itself.
 pub enum Ask {
-    Learn { word: String, everywhere: bool },
+    Learn {
+        word: String,
+        everywhere: bool,
+    },
     Zoom(Zoom),
+    /// Comment on the selection.
+    Comment,
+    OpenComment(u32),
 }
 
 pub struct Canvas {
@@ -83,8 +98,13 @@ pub struct Canvas {
     choice: usize,
     /// Text for which the writer has waved suggestions away.
     dismissed: Option<u64>,
-    /// Last copy, with its formatting.
-    clip: Option<(String, Vec<Block>)>,
+    /// Last copy, with its formatting and, if it was cut, its comments.
+    clip: Option<(String, Vec<Block>, CutMarks)>,
+    /// Where commented words and their signs in the margin were last drawn.
+    commented: Vec<(Rect, u32)>,
+    signs: Vec<Rect>,
+    /// Where the words of the open comment are, and the space around them.
+    pub open_at: Option<(Rect, Rect)>,
     /// What the context menu was opened on.
     menu: Option<(usize, Issue, Vec<String>)>,
     grab_focus: bool,
@@ -100,6 +120,9 @@ impl Default for Canvas {
             choice: 0,
             dismissed: None,
             clip: None,
+            commented: Vec::new(),
+            signs: Vec::new(),
+            open_at: None,
             menu: None,
             grab_focus: true,
         }
@@ -139,6 +162,11 @@ impl Canvas {
     pub fn look(&mut self) {
         self.follow = true;
         self.centre_next = true;
+    }
+
+    /// Gives the page the keyboard, wherever it is scrolled to.
+    pub fn take_keyboard(&mut self) {
+        self.grab_focus = true;
     }
 
     /// Brings the cursor into view and gives the page the keyboard.
@@ -217,6 +245,7 @@ impl Canvas {
 
                 let layout = sheet.fresh(editor);
                 self.paint(ui, editor, layout, &frame, view, focused, now);
+                self.comment_signs(ui, layout, &frame, view, &mut asks);
 
                 let caret = layout.caret(editor.sel.head);
                 let top = frame.to_screen(caret.page, caret.x, caret.top);
@@ -286,10 +315,7 @@ impl Canvas {
                     editor.type_text(&text);
                 }
                 Event::Copy => self.copy(ui, editor),
-                Event::Cut => {
-                    self.copy(ui, editor);
-                    editor.delete_selection();
-                }
+                Event::Cut => self.cut(ui, editor),
                 Event::Paste(text) => self.paste(editor, &text),
                 Event::Key { key, pressed: true, modifiers, .. } => {
                     let options = self.completions(editor, view);
@@ -412,16 +438,24 @@ impl Canvas {
     fn copy(&mut self, ui: &Ui, editor: &Editor) {
         let text = editor.selected_text();
         if !text.is_empty() {
-            self.clip = Some((text.clone(), editor.selected()));
+            self.clip = Some((text.clone(), editor.selected(), CutMarks::new()));
             ui.ctx().copy_text(text);
+        }
+    }
+
+    fn cut(&mut self, ui: &Ui, editor: &mut Editor) {
+        self.copy(ui, editor);
+        let marks = editor.cut();
+        if let Some((.., cut)) = &mut self.clip {
+            *cut = marks;
         }
     }
 
     /// Text copied from here keeps its formatting.
     fn paste(&mut self, editor: &mut Editor, text: &str) {
         match &self.clip {
-            Some((plain, blocks)) if *plain == text.replace("\r\n", "\n") => {
-                editor.insert_blocks(blocks.clone());
+            Some((plain, blocks, marks)) if *plain == text.replace("\r\n", "\n") => {
+                editor.insert_cut(blocks.clone(), marks);
             }
             _ => editor.paste(text),
         }
@@ -441,6 +475,18 @@ impl Canvas {
         asks: &mut Vec<Ask>,
     ) {
         let at = response.interact_pointer_pos().or(response.hover_pos());
+        // The signs in the margin lie on top of the page.
+        if at.is_some_and(|at| self.signs.iter().any(|sign| sign.contains(at))) {
+            return;
+        }
+        if let Some(at) = response.hover_pos()
+            && let Some((_, id)) = self.commented.iter().find(|(words, _)| words.contains(at))
+            && let Some(remark) = view.remarks.iter().find(|r| r.mark.id == *id && !r.open)
+            && !remark.text.trim().is_empty()
+            && !egui::Popup::is_any_open(ui.ctx())
+        {
+            response.clone().on_hover_text_at_pointer(remark.text.trim());
+        }
         let shift = ui.input(|i| i.modifiers.shift);
         let (pressed, right) =
             ui.input(|i| (i.pointer.primary_pressed(), i.pointer.secondary_pressed()));
@@ -529,8 +575,7 @@ impl Canvas {
         }
         let has_selection = !editor.sel.is_empty();
         if ui.add_enabled(has_selection, egui::Button::new("Cut")).clicked() {
-            self.copy(ui, editor);
-            editor.delete_selection();
+            self.cut(ui, editor);
             ui.close();
         }
         if ui.add_enabled(has_selection, egui::Button::new("Copy")).clicked() {
@@ -543,6 +588,11 @@ impl Canvas {
             ui.close();
         }
         ui.separator();
+        let about = if has_selection { "Add a comment" } else { "Comment on this paragraph" };
+        if ui.add(egui::Button::new(about).shortcut_text("Ctrl+M")).clicked() {
+            asks.push(Ask::Comment);
+            ui.close();
+        }
         ui.menu_button("Format as", |ui| {
             for kind in editor.medium().kinds() {
                 if ui.selectable_label(editor.kind() == *kind, kind.label()).clicked() {
@@ -557,7 +607,7 @@ impl Canvas {
 
     #[allow(clippy::too_many_arguments)]
     fn paint(
-        &self,
+        &mut self,
         ui: &Ui,
         editor: &Editor,
         layout: &Layout,
@@ -570,6 +620,7 @@ impl Canvas {
         let painter = ui.painter();
         let clip = ui.clip_rect();
         let here = editor.sel.head.block;
+        self.commented.clear();
         for (n, page) in layout.pages.iter().enumerate() {
             let rect = frame.page_rect(n);
             if !clip.intersects(rect.expand(12.0)) {
@@ -601,7 +652,19 @@ impl Canvas {
                         pos2(x(to) + more, min.y + height),
                     );
                     painter.rect_filled(rect, CornerRadius::same(2), colour);
+                    rect
                 };
+                let this = |at: usize| Pos::new(placed.block, at);
+                for r in view.remarks {
+                    let from = r.mark.start.max(this(line.range.start));
+                    let to = r.mark.end.min(this(line.range.end));
+                    if from < to {
+                        let strength = if r.open { 0.36 } else { 0.18 };
+                        let colour = p.page.lerp_to_gamma(p.accent, strength);
+                        let words = band(from.offset, to.offset, 0.0, colour);
+                        self.commented.push((words, r.mark.id));
+                    }
+                }
 
                 for m in view.matches.iter().filter(|m| m.block == placed.block) {
                     if m.start < line.range.end && m.end > line.range.start {
@@ -679,6 +742,76 @@ impl Canvas {
             }
             let next = BLINK - since % BLINK;
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(next.max(0.02)));
+        }
+    }
+
+    /// A small speech bubble in the margin beside every comment, to open it.
+    fn comment_signs(
+        &mut self,
+        ui: &mut Ui,
+        layout: &Layout,
+        frame: &Frame,
+        view: &View,
+        asks: &mut Vec<Ask>,
+    ) {
+        let p = view.palette;
+        let line = |pos: Pos| {
+            let caret = layout.caret(pos);
+            let top = frame.to_screen(caret.page, caret.x, caret.top);
+            (caret.page, Rect::from_min_size(top, vec2(1.0, caret.height * frame.scale)))
+        };
+        self.signs.clear();
+        self.open_at = None;
+        for remark in view.remarks {
+            let (page, first) = line(remark.mark.start);
+            if remark.open {
+                let last = line(remark.mark.end).1;
+                let words = if last.top() > first.top() + 1.0 {
+                    Rect::from_min_max(first.left_top().min(last.left_top()), last.max)
+                } else {
+                    first.union(last)
+                };
+                self.open_at = Some((words, ui.clip_rect()));
+            }
+            // In the margin. When a wide page or an open note leaves that out
+            // of sight, at the edge of the window, but never over the text.
+            let placed = layout.lines[layout.line_at(remark.mark.start)];
+            let ends = layout.blocks[placed.block].lines[placed.line].xs.last();
+            let text = frame.to_screen(page, ends.copied().unwrap_or(0.0), 0.0).x;
+            let beside = |right: f32| {
+                let middle = pos2(right, first.center().y);
+                let mut sign = Rect::from_center_size(middle, vec2(22.0, 22.0));
+                while self.signs.iter().any(|other| other.intersects(sign.shrink(2.0))) {
+                    sign = sign.translate(vec2(-22.0, 0.0));
+                }
+                sign
+            };
+            let margin = frame.page_rect(page).right() - 22.0;
+            let edge = beside(margin.min(ui.clip_rect().right() - 18.0));
+            let sign = if edge.left() > text { edge } else { beside(margin) };
+            self.signs.push(sign);
+            if !ui.is_rect_visible(sign) {
+                continue;
+            }
+            let response = ui.interact(sign, id().with(("sign", remark.mark.id)), Sense::click());
+            let name = format!("Open comment: {}", remark.text.trim());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            let strong = remark.open || response.hovered() || response.has_focus();
+            let colour = if strong { p.accent } else { p.page.lerp_to_gamma(p.accent, 0.6) };
+            let bubble = Rect::from_center_size(sign.center() - vec2(0.0, 1.5), vec2(14.0, 10.0));
+            let painter = ui.painter();
+            painter.rect_filled(bubble, CornerRadius::same(3), colour);
+            let foot = bubble.left_bottom() + vec2(3.0, -0.5);
+            let tail = vec![foot, foot + vec2(5.0, 0.0), foot + vec2(0.0, 4.5)];
+            painter.add(Shape::convex_polygon(tail, colour, Stroke::NONE));
+            let response = response.on_hover_cursor(CursorIcon::PointingHand);
+            let response = match remark.text.trim() {
+                "" => response,
+                text => response.on_hover_text(text),
+            };
+            if response.clicked() {
+                asks.push(Ask::OpenComment(remark.mark.id));
+            }
         }
     }
 

@@ -6,6 +6,7 @@
 //!   manuscript.md           the book (or manuscript.fountain for a script)
 //!   notes/characters/*.md   and places/, research/
 //!   plan.toml               the mind map, once there is one
+//!   comments.toml           what to come back to in the text, once there is any
 //!   progress.toml           words written per day
 //! ```
 
@@ -16,18 +17,22 @@ use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 use chrono::{Days, Local, NaiveDate};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::comments::{self, Comment, Comments};
 use crate::files::{safe_name, unused, write_atomic};
 use crate::fountain::{self, TitlePage};
 use crate::layout::{BookFormat, Paper};
 use crate::markdown;
+use crate::marks::Mark;
 use crate::model::{Document, Medium};
 use crate::plan::Plan;
 
 const META: &str = "project.toml";
 const PROGRESS: &str = "progress.toml";
 const PLAN: &str = "plan.toml";
+const COMMENTS: &str = "comments.toml";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
@@ -152,6 +157,8 @@ impl Library {
             meta,
             notes: Vec::new(),
             plan: Plan::default(),
+            comments: Vec::new(),
+            comments_on_disk: None,
             progress: Progress::default(),
             on_disk: None,
         };
@@ -303,6 +310,8 @@ pub struct Project {
     pub meta: Meta,
     pub notes: Vec<Note>,
     pub plan: Plan,
+    pub comments: Vec<Comment>,
+    comments_on_disk: Option<String>,
     pub progress: Progress,
     /// The manuscript as we last read or wrote it, to notice other programs
     /// changing it.
@@ -338,8 +347,20 @@ impl Project {
             (Some(text), Medium::Novel) => markdown::read(text),
         };
         let notes = read_notes(dir);
-        let plan = read_plan(dir)?;
-        let project = Self { dir: dir.to_owned(), meta, notes, plan, progress, on_disk: text };
+        let mut plan: Plan = read_beside(dir, PLAN)?;
+        plan.tidy();
+        let Comments { mut comments } = read_beside(dir, COMMENTS)?;
+        comments::tidy(&mut comments);
+        let project = Self {
+            dir: dir.to_owned(),
+            meta,
+            notes,
+            plan,
+            comments,
+            comments_on_disk: fs::read_to_string(dir.join(COMMENTS)).ok(),
+            progress,
+            on_disk: text,
+        };
         Ok((project, doc))
     }
 
@@ -413,7 +434,8 @@ impl Project {
         Ok(())
     }
 
-    /// Cards that stood for the note stay in the plan as plain ideas.
+    /// Cards that stood for the note stay in the plan as plain ideas, and
+    /// comments no longer mention it.
     fn forget_note(&mut self, at: usize) {
         let key = self.note_key(at);
         let note = self.notes.remove(at);
@@ -422,6 +444,9 @@ impl Project {
             card.text = note.title.clone();
         }
         self.plan.tidy();
+        for comment in &mut self.comments {
+            comment.notes.retain(|k| *k != key);
+        }
     }
 
     /// What the plan calls a note: its file, which keeps its name when the
@@ -446,6 +471,24 @@ impl Project {
         write_atomic(&self.dir.join(PLAN), toml::to_string_pretty(&self.plan)?.as_bytes())
     }
 
+    /// Writes the comments, and where in the text they now are.
+    pub fn save_comments(&mut self, doc: &Document, marks: &[Mark]) -> Result<()> {
+        for comment in &mut self.comments {
+            if let Some(mark) = marks.iter().find(|m| m.id == comment.id) {
+                comment.follow(doc, mark);
+            }
+        }
+        if self.comments.is_empty() && self.comments_on_disk.is_none() {
+            return Ok(());
+        }
+        let text = toml::to_string_pretty(&Comments { comments: self.comments.clone() })?;
+        if self.comments_on_disk.as_ref() != Some(&text) {
+            write_atomic(&self.dir.join(COMMENTS), text.as_bytes())?;
+            self.comments_on_disk = Some(text);
+        }
+        Ok(())
+    }
+
     /// Names that should never be marked as misspelt.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.notes
@@ -457,23 +500,21 @@ impl Project {
     }
 }
 
-/// A damaged plan is set aside, so that it neither keeps the manuscript from
-/// opening nor is overwritten.
-fn read_plan(dir: &Path) -> Result<Plan> {
-    let path = dir.join(PLAN);
+/// Reads the plan or the comments. A damaged file is set aside, so that it
+/// neither keeps the manuscript from opening nor is overwritten.
+fn read_beside<T: Default + DeserializeOwned>(dir: &Path, name: &str) -> Result<T> {
+    let path = dir.join(name);
     if !path.exists() {
-        return Ok(Plan::default());
+        return Ok(T::default());
     }
     let text = fs::read_to_string(&path).ok();
-    match text.and_then(|text| toml::from_str::<Plan>(&text).ok()) {
-        Some(mut plan) => {
-            plan.tidy();
-            Ok(plan)
-        }
+    match text.and_then(|text| toml::from_str(&text).ok()) {
+        Some(value) => Ok(value),
         None => {
-            fs::rename(&path, unused(dir, "plan (damaged)", ".toml"))
+            let stem = name.trim_end_matches(".toml");
+            fs::rename(&path, unused(dir, &format!("{stem} (damaged)"), ".toml"))
                 .with_context(|| format!("could not read {}", path.display()))?;
-            Ok(Plan::default())
+            Ok(T::default())
         }
     }
 }
@@ -505,7 +546,7 @@ fn read_notes(dir: &Path) -> Vec<Note> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::Editor;
+    use crate::editor::{Editor, Pos};
 
     fn library() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
@@ -592,11 +633,43 @@ mod tests {
     fn a_damaged_plan_is_set_aside_and_the_book_still_opens() {
         let (_dir, library) = library();
         let project = library.create(Meta::new("X", "", Medium::Novel)).unwrap();
-        fs::write(project.dir.join(PLAN), "not a plan [").unwrap();
-        let (again, _) = Project::open(&project.dir).unwrap();
-        assert_eq!(again.plan, Plan::default());
-        let kept = fs::read_to_string(project.dir.join("plan (damaged).toml")).unwrap();
-        assert_eq!(kept, "not a plan [");
+        for name in ["plan", "comments"] {
+            fs::write(project.dir.join(format!("{name}.toml")), "not one [").unwrap();
+            let (again, _) = Project::open(&project.dir).unwrap();
+            assert_eq!((again.plan, again.comments), (Plan::default(), Vec::new()));
+            let kept = project.dir.join(format!("{name} (damaged).toml"));
+            assert_eq!(fs::read_to_string(kept).unwrap(), "not one [");
+        }
+    }
+
+    #[test]
+    fn comments_reopen_on_the_same_words_and_stay_out_of_the_text() {
+        let (_dir, library) = library();
+        for medium in [Medium::Novel, Medium::Screenplay] {
+            let mut project = library.create(Meta::new("X", "", medium)).unwrap();
+            let mut ed = Editor::new(Document::new(medium));
+            project.save_comments(ed.doc(), ed.marks()).unwrap();
+            assert!(!project.dir.join(COMMENTS).exists());
+            let at = project.add_note(NoteKind::Character, "Thandi").unwrap();
+            ed.move_to(ed.end(), false);
+            ed.type_text("INT. KITCHEN - DAY\nHello there.\nThe *old* kettle.");
+            let kettle = ed.find_all("*old* kettle", true)[0];
+            ed.select(Pos::new(kettle.block, kettle.start), Pos::new(kettle.block, kettle.end));
+            let mut comment = Comment::new(ed.add_mark().unwrap());
+            comment.text = "Which kettle?\nAsk her.".into();
+            comment.notes.push(project.note_key(at));
+            project.comments.push(comment);
+            project.save_document(ed.doc()).unwrap();
+            project.save_comments(ed.doc(), ed.marks()).unwrap();
+
+            let (mut again, doc) = Project::open(&project.dir).unwrap();
+            assert_eq!(again.comments, project.comments);
+            assert_eq!(again.comments[0].locate(&doc), ed.marks()[0]);
+            let text = fs::read_to_string(project.manuscript_path()).unwrap();
+            assert!(!text.contains("Which"), "{text}");
+            again.forget_note(0);
+            assert!(again.comments[0].notes.is_empty());
+        }
     }
 
     #[test]

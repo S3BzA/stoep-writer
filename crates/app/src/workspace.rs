@@ -28,6 +28,8 @@ use crate::settings::{PAGE_ZOOM, Zoom};
 use crate::theme::serif;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
 
+mod comments;
+
 /// Seconds of quiet before the text is saved or checked.
 const SAVE_AFTER: f64 = 1.5;
 const CHECK_AFTER: f64 = 0.35;
@@ -36,6 +38,7 @@ const CHECK_AFTER: f64 = 0.35;
 enum Tab {
     Outline,
     Notes,
+    Comments,
 }
 
 struct Find {
@@ -74,6 +77,9 @@ pub struct Workspace {
     /// The plan is showing instead of the page.
     planning: bool,
     plan_edited_at: Option<f64>,
+    comment: Option<comments::Open>,
+    comment_search: String,
+    comments_edited_at: Option<f64>,
     /// A new note is waiting for its name.
     naming: bool,
     details: bool,
@@ -89,7 +95,9 @@ impl Workspace {
         if doc.blocks.last().is_some_and(|b| b.kind == BlockKind::Chapter) {
             doc.blocks.push(Block::new(BlockKind::Paragraph, ""));
         }
+        let marks = project.comments.iter().map(|c| c.locate(&doc)).collect();
         let mut editor = Editor::new(doc);
+        editor.set_marks(marks);
         editor.move_to(editor.end(), false);
         let config = config(&project, common);
         let sheet = Sheet::new(&editor, config);
@@ -114,6 +122,9 @@ impl Workspace {
             planner: Planner::new(),
             planning: false,
             plan_edited_at: None,
+            comment: None,
+            comment_search: String::new(),
+            comments_edited_at: None,
             naming: false,
             details: false,
             exporting: false,
@@ -165,6 +176,8 @@ impl Workspace {
             self.plan_edited_at = None;
         }
         let saved = self.project.save_document(self.editor.doc())?;
+        self.project.save_comments(self.editor.doc(), self.editor.marks())?;
+        self.comments_edited_at = None;
         let pages = self.sheet.fresh(&self.editor).pages.len();
         let meta = &mut self.project.meta;
         if (meta.words, meta.pages) != (self.words, pages) {
@@ -220,12 +233,16 @@ impl Workspace {
         // After a failure, wait a while before trying again.
         let patience = if self.save_failed { 15.0 } else { SAVE_AFTER };
         let left_window = ctx.input(|i| !i.focused) && !self.save_failed;
-        let beside = [self.note_edited_at, self.plan_edited_at];
+        let beside = [self.note_edited_at, self.plan_edited_at, self.comments_edited_at];
         let ready = beside.iter().flatten().any(|t| now - t >= patience || left_window);
         if (unsaved && (quiet_for >= patience || left_window)) || ready {
             if !self.save_and_tell(common) {
                 self.edited_at = now;
-                for edited in [&mut self.note_edited_at, &mut self.plan_edited_at] {
+                for edited in [
+                    &mut self.note_edited_at,
+                    &mut self.plan_edited_at,
+                    &mut self.comments_edited_at,
+                ] {
                     *edited = edited.map(|_| now);
                 }
             }
@@ -266,6 +283,7 @@ impl Workspace {
         self.saved != self.editor.version()
             || self.note_edited_at.is_some()
             || self.plan_edited_at.is_some()
+            || self.comments_edited_at.is_some()
     }
 
     // ---- The plan ---------------------------------------------------------
@@ -276,6 +294,7 @@ impl Workspace {
         }
         self.planning = on;
         if on {
+            self.comment = None;
             self.find = None;
             self.planner.open(&mut self.project);
         } else {
@@ -292,10 +311,7 @@ impl Workspace {
         for ask in asks {
             match ask {
                 planner::Ask::Leave => self.plan(false),
-                planner::Ask::OpenNote(at) => match self.save_open_note() {
-                    Ok(()) => self.note = Some(at),
-                    Err(e) => common.fail(format!("Not saved: {e:#}")),
-                },
+                planner::Ask::OpenNote(at) => self.open_note(ui.ctx(), at, common),
             }
         }
     }
@@ -349,7 +365,9 @@ impl Workspace {
             if self.planning {
                 return self.show_plan(ui, common);
             }
+            let remarks = self.remarks();
             let view = View {
+                remarks: &remarks,
                 palette: &p,
                 zoom: common.settings.zoom,
                 dim: common.focus && common.settings.dim,
@@ -358,10 +376,20 @@ impl Workspace {
                 matches: self.find.as_ref().map_or(&[], |f| &f.matches),
                 names: &self.names,
             };
+            let before = self.editor.sel;
             let asks = self.canvas.show(ui, &mut self.editor, &mut self.sheet, &view);
+            let sel = self.editor.sel;
             for ask in asks {
-                self.answer(ask, common);
+                self.answer(&ctx, ask, common);
             }
+            // Going elsewhere in the text puts the comment away.
+            if let Some(open) = &self.comment
+                && sel != before
+                && self.editor.mark(open.id).is_none_or(|m| !m.contains(sel.head))
+            {
+                self.close_comment(&ctx);
+            }
+            self.comment_box(&ctx, common);
         });
 
         self.details_dialog(&ctx, common);
@@ -371,8 +399,10 @@ impl Workspace {
         leave && self.save_and_tell(common)
     }
 
-    fn answer(&mut self, ask: Ask, common: &mut Common) {
+    fn answer(&mut self, ctx: &Context, ask: Ask, common: &mut Common) {
         match ask {
+            Ask::Comment => self.add_comment(ctx, common),
+            Ask::OpenComment(id) => self.open_comment(ctx, id),
             Ask::Zoom(zoom) => {
                 common.settings.zoom = zoom.from(common.settings.zoom, &PAGE_ZOOM);
                 self.canvas.reveal(false);
@@ -412,6 +442,15 @@ impl Workspace {
         if pressed(Modifiers::COMMAND, Key::Backslash) {
             common.settings.sidebar = !common.settings.sidebar;
         }
+        if pressed(Modifiers::COMMAND, Key::M) {
+            self.add_comment(ctx, common);
+        }
+        // Shift first, since a plain F4 would match it too.
+        if pressed(Modifiers::SHIFT, Key::F4) {
+            self.step_comments(ctx, true, common);
+        } else if pressed(Modifiers::NONE, Key::F4) {
+            self.step_comments(ctx, false, common);
+        }
         if pressed(Modifiers::NONE, Key::F2) && !common.focus {
             self.plan(!self.planning);
         }
@@ -435,7 +474,10 @@ impl Workspace {
             || common.preferences_open
             || egui::Popup::is_any_open(ctx);
         if !busy && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.find.take().is_some() {
+            if self.comment.is_some() {
+                self.close_comment(ctx);
+                self.canvas.reveal(false);
+            } else if self.find.take().is_some() {
                 self.canvas.reveal(false);
             } else if common.focus {
                 common.set_focus(ctx, false);
@@ -537,7 +579,7 @@ impl Workspace {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(zoom) = zoom_buttons(ui, common.settings.zoom, &PAGE_ZOOM) {
-                    self.answer(Ask::Zoom(zoom), common);
+                    self.answer(ui.ctx(), Ask::Zoom(zoom), common);
                 }
                 ui.weak("·");
                 self.saved_or_not(ui, common);
@@ -657,10 +699,21 @@ impl Workspace {
     // ---- Sidebar ----------------------------------------------------------
 
     fn sidebar(&mut self, ui: &mut Ui, common: &mut Common) {
-        ui.horizontal(|ui| {
-            for (tab, name) in [(Tab::Outline, "Outline"), (Tab::Notes, "Notes")] {
+        ui.horizontal_wrapped(|ui| {
+            // All three fit beside each other in the usual width.
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().button_padding.x = 8.0;
+            let tabs =
+                [(Tab::Outline, "Outline"), (Tab::Notes, "Notes"), (Tab::Comments, "Comments")];
+            for (tab, name) in tabs {
                 if ui.selectable_label(self.tab == tab, name).clicked() {
                     self.tab = tab;
+                    // So that the writer can go on typing.
+                    if self.planning {
+                        self.planner.take_keyboard();
+                    } else {
+                        self.canvas.take_keyboard();
+                    }
                 }
             }
         });
@@ -668,6 +721,7 @@ impl Workspace {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.tab {
             Tab::Outline => self.outline_list(ui, common),
             Tab::Notes => self.notes_list(ui, common),
+            Tab::Comments => self.comments_list(ui, common),
         });
     }
 
@@ -846,6 +900,8 @@ impl Workspace {
         let mut changed = name.changed();
         let renamed = changed;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            self.comments_about(ui, at, common);
+            let note = &mut self.project.notes[at];
             let body = egui::TextEdit::multiline(&mut note.body)
                 .font(serif(17.0))
                 .hint_text("Anything worth remembering…")
@@ -872,6 +928,9 @@ impl Workspace {
                     self.note_edited_at = None;
                     if !self.project.plan.cards.is_empty() {
                         self.plan_edited_at = Some(ui.input(|i| i.time));
+                    }
+                    if !self.project.comments.is_empty() {
+                        self.comments_edited_at = Some(ui.input(|i| i.time));
                     }
                     self.counted = None;
                     common.say("Moved to the recycle bin");

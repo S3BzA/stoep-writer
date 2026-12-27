@@ -23,20 +23,18 @@ cargo build --release --locked --package stoep-writer --target $triple --target-
 if ($LASTEXITCODE) { throw 'The build failed.' }
 
 $name = "stoep-writer-$version-windows-x64"
-$folder = Join-Path $out $name
-Remove-Item $folder, "$out\$name.zip*" -Recurse -Force -ErrorAction SilentlyContinue
-$null = New-Item -ItemType Directory $folder
-Copy-Item "$out\build\$triple\release\stoep-writer.exe", "$root\LICENSE.md", "$root\THIRD_PARTY_LICENCES.txt" $folder
+$files = "$root\LICENSE.md", "$root\THIRD_PARTY_LICENCES.txt", "$out\build\$triple\release\stoep-writer.exe"
+Remove-Item "$out\$name.zip*" -Force
 
 # Files carry the time of the commit, so the zip is repeatable too.
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $time = [DateTimeOffset]::Parse((git -C $root log -1 --format=%cI))
 $zip = [IO.Compression.ZipFile]::Open("$out\$name.zip", 'Create')
-foreach ($file in 'LICENSE.md', 'THIRD_PARTY_LICENCES.txt', 'stoep-writer.exe') {
-    $entry = $zip.CreateEntry("$name/$file")
+foreach ($file in $files) {
+    $entry = $zip.CreateEntry("$name/$(Split-Path $file -Leaf)")
     $entry.LastWriteTime = $time
     $to = $entry.Open()
-    $from = [IO.File]::OpenRead("$folder\$file")
+    $from = [IO.File]::OpenRead($file)
     $from.CopyTo($to)
     $from.Dispose()
     $to.Dispose()
@@ -44,5 +42,11 @@ foreach ($file in 'LICENSE.md', 'THIRD_PARTY_LICENCES.txt', 'stoep-writer.exe') 
 $zip.Dispose()
 $hash = (Get-FileHash "$out\$name.zip").Hash.ToLower()
 [IO.File]::WriteAllText("$out\$name.zip.sha256", "$hash  $name.zip`n")
-"program  $((Get-FileHash "$folder\stoep-writer.exe").Hash.ToLower())"
+"program  $((Get-FileHash $files[-1]).Hash.ToLower())"
 "zip      $hash"
+
+# The same files outside the zip, to try out here.
+$folder = Join-Path $out $name
+$null = New-Item -ItemType Directory $folder -Force
+try { Copy-Item $files $folder -Force }
+catch [IO.IOException] { "Stoep Writer is open, so $folder still has the version before this one." }

@@ -4,6 +4,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::marks::{self, Mark};
 use crate::model::{Block, BlockKind, Ch, Document, Medium, Style, plain, to_text};
 use crate::smart;
 
@@ -45,6 +46,9 @@ struct Change {
     after: Selection,
     /// Set while consecutive keystrokes may still join this step.
     typing: bool,
+    /// Where the marks in the changed blocks were, and where they went.
+    marks_before: Vec<Mark>,
+    marks_after: Vec<Mark>,
 }
 
 /// A stretch of text matching a search.
@@ -65,7 +69,14 @@ pub struct Editor {
     version: u64,
     /// Curly quotes, long dashes and ellipses while typing.
     pub smart_punctuation: bool,
+    marks: Vec<Mark>,
+    /// Never used twice, so that undo cannot mistake one mark for another.
+    next_mark: u32,
 }
+
+/// Marks that went onto the clipboard with their words: which, and from
+/// where to where in the text that was cut.
+pub type CutMarks = Vec<(u32, usize, usize)>;
 
 const UNDO_LIMIT: usize = 2000;
 
@@ -80,6 +91,8 @@ impl Editor {
             redo: Vec::new(),
             version: 0,
             smart_punctuation,
+            marks: Vec::new(),
+            next_mark: 1,
         }
     }
 
@@ -122,13 +135,21 @@ impl Editor {
             self.sel.anchor = self.sel.head;
         }
         self.pending = None;
-        self.break_undo_group();
+        self.settle_down();
     }
 
     pub fn select(&mut self, anchor: Pos, head: Pos) {
         self.sel = Selection { anchor: self.clamp(anchor), head: self.clamp(head) };
         self.pending = None;
+        self.settle_down();
+    }
+
+    /// The writer has gone somewhere else.
+    fn settle_down(&mut self) {
         self.break_undo_group();
+        for mark in &mut self.marks {
+            mark.growing = false;
+        }
     }
 
     pub fn select_all(&mut self) {
@@ -254,12 +275,34 @@ impl Editor {
                 before,
                 after: Selection::default(),
                 typing: false,
+                marks_before: Vec::new(),
+                marks_after: Vec::new(),
             });
         }
-        self.finish(Change { at: from, removed, inserted: new, before, after, typing });
+        self.finish(Change {
+            at: from,
+            removed,
+            inserted: new,
+            before,
+            after,
+            typing,
+            marks_before: Vec::new(),
+            marks_after: Vec::new(),
+        });
     }
 
-    fn finish(&mut self, change: Change) {
+    fn finish(&mut self, mut change: Change) {
+        let old: Vec<Mark> = self.marks.clone();
+        let cursor = change.after.range().1;
+        marks::carry(&mut self.marks, change.at, &change.removed, &change.inserted, cursor);
+        self.clamp_marks();
+        let blocks = change.at..change.at + change.removed.len();
+        for (old, new) in old.iter().zip(&self.marks) {
+            if blocks.contains(&old.start.block) || blocks.contains(&old.end.block) {
+                change.marks_before.push(*old);
+                change.marks_after.push(*new);
+            }
+        }
         self.sel = change.after;
         self.sel.anchor = self.clamp(self.sel.anchor);
         self.sel.head = self.clamp(self.sel.head);
@@ -273,6 +316,7 @@ impl Editor {
         {
             last.inserted = change.inserted;
             last.after = change.after;
+            last.marks_after = change.marks_after;
             return;
         }
         self.undo.push(change);
@@ -296,10 +340,15 @@ impl Editor {
     }
 
     pub fn undo(&mut self) {
-        if let Some(change) = self.undo.pop() {
+        if let Some(mut change) = self.undo.pop() {
+            // Marks may have been made since, on words that now go away.
+            self.note_places(change.at, change.inserted.len(), &mut change.marks_after);
             let range = change.at..change.at + change.inserted.len();
             self.doc.blocks.splice(range, change.removed.iter().cloned());
             self.sel = change.before;
+            let cursor = change.before.range().1;
+            marks::carry(&mut self.marks, change.at, &change.inserted, &change.removed, cursor);
+            self.put_back(&change.marks_before);
             self.redo.push(Change { typing: false, ..change });
             self.pending = None;
             self.version += 1;
@@ -307,14 +356,145 @@ impl Editor {
     }
 
     pub fn redo(&mut self) {
-        if let Some(change) = self.redo.pop() {
+        if let Some(mut change) = self.redo.pop() {
+            self.note_places(change.at, change.removed.len(), &mut change.marks_before);
             let range = change.at..change.at + change.removed.len();
             self.doc.blocks.splice(range, change.inserted.iter().cloned());
             self.sel = change.after;
+            let cursor = change.after.range().1;
+            marks::carry(&mut self.marks, change.at, &change.removed, &change.inserted, cursor);
+            self.put_back(&change.marks_after);
             self.undo.push(change);
             self.pending = None;
             self.version += 1;
         }
+    }
+
+    // ---- Marks -----------------------------------------------------------
+
+    pub fn marks(&self) -> &[Mark] {
+        &self.marks
+    }
+
+    pub fn mark(&self, id: u32) -> Option<&Mark> {
+        self.marks.iter().find(|m| m.id == id)
+    }
+
+    /// Starts with these marks, as when a project is opened.
+    pub fn set_marks(&mut self, marks: Vec<Mark>) {
+        self.next_mark = marks.iter().map(|m| m.id).max().unwrap_or(0).saturating_add(1);
+        self.marks = marks;
+        self.clamp_marks();
+    }
+
+    /// Marks the selected words, or without a selection the paragraph the
+    /// cursor is in. There may be nothing there to mark.
+    pub fn add_mark(&mut self) -> Option<u32> {
+        let here = self.sel.head.block;
+        let (a, b) = if self.sel.is_empty() {
+            (Pos::new(here, 0), Pos::new(here, self.current().len()))
+        } else {
+            self.sel.range()
+        };
+        // Leave out blank space around the words.
+        let blocks = &self.doc.blocks;
+        let all = (a.block..=b.block).flat_map(|i| {
+            let from = if i == a.block { a.offset } else { 0 };
+            let to = if i == b.block { b.offset } else { blocks[i].len() };
+            (from..to).map(move |o| Pos::new(i, o))
+        });
+        let mut words = all.filter(|p| !blocks[p.block].chars()[p.offset].c.is_whitespace());
+        let first = words.next()?;
+        let last = words.next_back().unwrap_or(first);
+        let id = self.next_mark;
+        self.next_mark += 1;
+        self.marks.push(Mark::new(id, first, Pos::new(last.block, last.offset + 1)));
+        Some(id)
+    }
+
+    pub fn remove_mark(&mut self, id: u32) {
+        self.marks.retain(|m| m.id != id);
+    }
+
+    fn clamp_marks(&mut self) {
+        for i in 0..self.marks.len() {
+            let Mark { start, end, .. } = self.marks[i];
+            let start = self.clamp(start);
+            self.marks[i].start = start;
+            self.marks[i].end = self.clamp(end).max(start);
+        }
+    }
+
+    /// Brings a list of places up to date for the marks in some blocks.
+    fn note_places(&self, at: usize, blocks: usize, places: &mut Vec<Mark>) {
+        let within = at..at + blocks;
+        for mark in &self.marks {
+            if within.contains(&mark.start.block) || within.contains(&mark.end.block) {
+                places.retain(|p| p.id != mark.id);
+                places.push(*mark);
+            }
+        }
+    }
+
+    /// Returns marks to places they are known to have been. Those that have
+    /// been removed since stay away.
+    fn put_back(&mut self, places: &[Mark]) {
+        for mark in &mut self.marks {
+            if let Some(place) = places.iter().find(|p| p.id == mark.id) {
+                *mark = Mark { growing: false, ..*place };
+            }
+        }
+        self.clamp_marks();
+    }
+
+    /// Says better than a comparison of the text could where the last change
+    /// took some marks.
+    fn redirect(&mut self, before: &[Mark], after: &[Mark]) {
+        self.put_back(after);
+        let Some(change) = self.undo.last_mut() else { return };
+        for (list, known) in [(&mut change.marks_before, before), (&mut change.marks_after, after)]
+        {
+            list.retain(|m| known.iter().all(|k| k.id != m.id));
+            list.extend_from_slice(known);
+        }
+    }
+
+    /// Deletes the selected text, and says which marks went with it.
+    pub fn cut(&mut self) -> CutMarks {
+        let (a, b) = self.sel.range();
+        let base = marks::distance(&self.doc.blocks, a);
+        let far = |pos| marks::distance(&self.doc.blocks, pos) - base;
+        let cut = self
+            .marks
+            .iter()
+            .filter(|m| !m.is_empty() && a <= m.start && m.end <= b)
+            .map(|m| (m.id, far(m.start), far(m.end)))
+            .collect();
+        self.delete_selection();
+        cut
+    }
+
+    /// Pastes what was cut, with its marks unless they have been used since.
+    pub fn insert_cut(&mut self, blocks: Vec<Block>, cut: &CutMarks) {
+        let start = self.sel.range().0;
+        let before: Vec<Mark> = self
+            .marks
+            .iter()
+            .filter(|m| m.is_empty() && cut.iter().any(|(id, ..)| *id == m.id))
+            .copied()
+            .collect();
+        let ornament = blocks.first().is_some_and(|b| b.kind == BlockKind::SceneBreak);
+        self.insert_blocks(blocks);
+        // An ornament pasted into a line goes below it.
+        let base =
+            marks::distance(&self.doc.blocks, start) + usize::from(ornament && start.offset > 0);
+        let place = |far| marks::travel(&self.doc.blocks, base + far);
+        let after: Vec<Mark> = cut
+            .iter()
+            .filter(|(id, ..)| before.iter().any(|m| m.id == *id))
+            .map(|(id, from, to)| Mark::new(*id, place(*from), place(*to)))
+            .collect();
+        self.redirect(&before, &after);
     }
 
     // ---- Typing ----------------------------------------------------------
@@ -782,7 +962,28 @@ impl Editor {
             span.rotate_left(end - from);
             to - (end - from)
         };
+        let before = self.marks.clone();
         self.replace(lo, hi, span, Pos::new(landing, 0));
+        let size = end - from;
+        let moved = |pos: Pos| {
+            let block = match pos.block {
+                b if (from..end).contains(&b) => landing + b - from,
+                b if to < from && (to..from).contains(&b) => b + size,
+                b if to >= end && (end..to).contains(&b) => b - size,
+                b => b,
+            };
+            Pos::new(block, pos.offset)
+        };
+        let after: Vec<Mark> = before
+            .iter()
+            .map(|m| {
+                let (start, end) = (moved(m.start), moved(m.end));
+                // A mark over the edge of the section keeps its beginning.
+                let edge = Pos::new(start.block, self.doc.blocks[start.block].len());
+                Mark::new(m.id, start, if end < start { edge } else { end })
+            })
+            .collect();
+        self.redirect(&before, &after);
     }
 
     // ---- Searching -------------------------------------------------------
@@ -826,7 +1027,27 @@ impl Editor {
             chars.splice(m.start..m.end, with.chars().map(|c| Ch { c, style }));
         }
         self.break_undo_group();
+        let before = self.marks.clone();
         self.replace(lo, hi, span, Pos::new(lo, 0));
+        let size = with.chars().count();
+        let moved = |pos: Pos, is_end: bool| {
+            let mut offset = 0;
+            let mut seen = 0;
+            for m in found.iter().filter(|m| m.block == pos.block && m.start < pos.offset) {
+                offset += m.start - seen + size;
+                seen = m.end;
+            }
+            if seen <= pos.offset {
+                return Pos::new(pos.block, offset + pos.offset - seen);
+            }
+            // The edge was inside a match, so the whole of it comes along.
+            Pos::new(pos.block, if is_end { offset } else { offset - size })
+        };
+        let after: Vec<Mark> = before
+            .iter()
+            .map(|m| Mark::new(m.id, moved(m.start, false), moved(m.end, true)))
+            .collect();
+        self.redirect(&before, &after);
         found.len()
     }
 
@@ -971,6 +1192,255 @@ mod tests {
             ed.redo();
         }
         assert_eq!(shape(&ed), done);
+    }
+
+    /// The words under a mark.
+    fn marked(ed: &Editor, id: u32) -> String {
+        let mark = ed.mark(id).unwrap();
+        let mut copy = Editor::new(ed.doc().clone());
+        copy.select(mark.start, mark.end);
+        copy.selected_text()
+    }
+
+    /// Selects the first place these words are, and marks it.
+    fn mark(ed: &mut Editor, words: &str) -> u32 {
+        select(ed, words);
+        ed.add_mark().unwrap()
+    }
+
+    fn select(ed: &mut Editor, words: &str) {
+        let m = ed.find_all(words, true)[0];
+        ed.select(Pos::new(m.block, m.start), Pos::new(m.block, m.end));
+    }
+
+    #[test]
+    fn marks_stay_with_their_words() {
+        let mut ed = novel();
+        ed.type_text("The old kettle sang.\nNobody moved.");
+        let id = mark(&mut ed, "kettle");
+        let start = ed.mark(id).unwrap().start;
+        // Text on either side is not part of it.
+        ed.move_to(start, false);
+        ed.type_text("blue ");
+        assert_eq!(marked(&ed, id), "kettle");
+        ed.move_to(ed.mark(id).unwrap().end, false);
+        ed.type_text("s");
+        assert_eq!(marked(&ed, id), "kettle");
+        // Text inside is, even among the same letters.
+        let inside = ed.mark(id).unwrap().start;
+        ed.move_to(Pos::new(inside.block, inside.offset + 3), false);
+        ed.type_text("t");
+        assert_eq!(marked(&ed, id), "ketttle");
+        ed.move_to(Pos::new(0, 0), false);
+        ed.type_text("Before.");
+        ed.enter();
+        assert_eq!((marked(&ed, id).as_str(), ed.mark(id).unwrap().start.block), ("ketttle", 1));
+        let inside = ed.mark(id).unwrap().start;
+        ed.move_to(Pos::new(inside.block, inside.offset + 3), false);
+        ed.enter();
+        assert_eq!(marked(&ed, id), "ket\n\nttle");
+        ed.set_kind(Quote);
+        ed.select_all();
+        ed.toggle_style(Style::BOLD);
+        assert_eq!(marked(&ed, id), "ket\n\nttle");
+        while ed.mark(id).unwrap().start != start || marked(&ed, id) != "kettle" {
+            assert!(ed.can_undo());
+            ed.undo();
+        }
+        while ed.can_redo() {
+            ed.redo();
+        }
+        assert_eq!(marked(&ed, id), "ket\n\nttle");
+    }
+
+    #[test]
+    fn a_mark_moves_to_the_words_that_replace_its_own() {
+        let mut ed = novel();
+        ed.type_text("It was, in a manner of speaking, rather hot. She waited.");
+        let id = mark(&mut ed, "It was, in a manner of speaking, rather hot.");
+        ed.type_text("It was hot -- \"very.\"");
+        assert_eq!(marked(&ed, id), "It was hot — “very.”");
+        // Until the writer goes elsewhere.
+        ed.move_to(ed.end(), false);
+        ed.type_text(" Rain.");
+        ed.move_to(ed.mark(id).unwrap().end, false);
+        ed.type_text(" Dry.");
+        assert_eq!(marked(&ed, id), "It was hot — “very.”");
+        select(&mut ed, "It was hot — “very.” Dry. She");
+        ed.backspace(false);
+        assert!(ed.mark(id).unwrap().is_empty());
+        ed.undo();
+        assert_eq!(marked(&ed, id), "It was hot — “very.”");
+    }
+
+    #[test]
+    fn marks_travel_with_cut_text_and_moved_chapters() {
+        let mut ed = novel();
+        ed.type_text("# One\nThe kettle sang.\n# Two\nRain fell.\nMore rain.");
+        let kettle = mark(&mut ed, "kettle");
+        let rain = mark(&mut ed, "Rain fell");
+        ed.move_section(2, 0);
+        assert_eq!((marked(&ed, kettle), marked(&ed, rain)), ("kettle".into(), "Rain fell".into()));
+        assert_eq!(ed.mark(rain).unwrap().start.block, 1);
+        ed.undo();
+        ed.redo();
+        assert_eq!((marked(&ed, kettle), marked(&ed, rain)), ("kettle".into(), "Rain fell".into()));
+        ed.move_section(0, 5);
+        assert_eq!((marked(&ed, kettle), marked(&ed, rain)), ("kettle".into(), "Rain fell".into()));
+
+        select(&mut ed, "The kettle sang.");
+        let blocks = ed.selected();
+        let cut = ed.cut();
+        assert!(ed.mark(kettle).unwrap().is_empty());
+        ed.move_to(ed.end(), false);
+        ed.type_text(" Then: ");
+        ed.insert_cut(blocks.clone(), &cut);
+        assert_eq!(marked(&ed, kettle), "kettle");
+        // A second paste is only a copy.
+        let there = *ed.mark(kettle).unwrap();
+        ed.insert_cut(blocks, &cut);
+        assert_eq!(ed.mark(kettle), Some(&there));
+        ed.undo();
+        ed.undo();
+        assert!(ed.mark(kettle).unwrap().is_empty());
+        ed.redo();
+        assert_eq!(marked(&ed, kettle), "kettle");
+    }
+
+    #[test]
+    fn marks_keep_up_with_replacing_everywhere() {
+        let mut ed = novel();
+        ed.type_text("rain on rain, and rain again.\nMore rain here.");
+        let first = mark(&mut ed, "rain, and");
+        let last = mark(&mut ed, "here");
+        assert_eq!(ed.replace_all("rain", true, "hail and wind"), 4);
+        assert_eq!(marked(&ed, first), "hail and wind, and");
+        assert_eq!(marked(&ed, last), "here");
+        ed.undo();
+        assert_eq!(
+            (marked(&ed, first).as_str(), marked(&ed, last).as_str()),
+            ("rain, and", "here")
+        );
+        ed.redo();
+        assert_eq!(marked(&ed, first), "hail and wind, and");
+    }
+
+    #[test]
+    fn blank_space_cannot_be_marked() {
+        let mut ed = novel();
+        assert_eq!(ed.add_mark(), None);
+        ed.type_text("One.\n\nTwo. ");
+        ed.select(Pos::new(0, 4), Pos::new(2, 0));
+        assert_eq!(ed.add_mark(), None);
+        ed.select_all();
+        let all = ed.add_mark().unwrap();
+        assert_eq!(marked(&ed, all), "One.\n\n\n\nTwo.");
+        ed.move_to(ed.end(), false);
+        let paragraph = ed.add_mark().unwrap();
+        assert_eq!(marked(&ed, paragraph), "Two.");
+    }
+
+    /// Thousands of edits at random: marks always point at real places, words
+    /// that were not touched stay marked, and undo returns every mark.
+    #[test]
+    fn marks_survive_any_editing() {
+        let mut seed = 7_u64;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % below
+        };
+        for round in 0..60 {
+            let mut ed = novel();
+            ed.type_text("# One\naaaa KEEP aaaa bbb\nabab abab\n\n# Two\nbbbb aa.\nab");
+            let keep = mark(&mut ed, "KEEP");
+            for word in ["abab abab", "bbbb", "aa KEEP aa"] {
+                mark(&mut ed, word);
+            }
+            let start = ed.marks().to_vec();
+            while ed.can_undo() && round % 2 == 0 {
+                ed.undo();
+            }
+            while ed.can_redo() {
+                ed.redo();
+            }
+            if round % 2 == 1 {
+                ed.undo = Vec::new();
+            }
+            let base = ed.undo.len();
+            let first = ed.marks().to_vec();
+            if round % 2 == 1 {
+                assert_eq!(first, start);
+            }
+            for _ in 0..80 {
+                let block = random(ed.doc().blocks.len());
+                let offset = random(ed.doc().blocks[block].len() + 1);
+                let place = Pos::new(block, offset);
+                let other = ed.right(ed.right(place, random(2) == 0), random(2) == 0);
+                let own = *ed.mark(keep).unwrap();
+                // Leave the marked word itself alone.
+                if other >= own.start && place <= own.end {
+                    continue;
+                }
+                match random(9) {
+                    0 | 1 => {
+                        ed.move_to(place, false);
+                        ed.type_text(["a", "b a", "ab"][random(3)]);
+                    }
+                    2 => {
+                        ed.select(place, other);
+                        ed.type_text("a");
+                    }
+                    3 => {
+                        ed.move_to(place, false);
+                        ed.enter();
+                    }
+                    4 => {
+                        ed.select(place, other);
+                        ed.delete_selection();
+                    }
+                    5 => {
+                        ed.select(other, place);
+                        ed.toggle_style(Style::ITALIC);
+                    }
+                    6 => {
+                        ed.select(place, other);
+                        let blocks = ed.selected();
+                        let cut = ed.cut();
+                        ed.insert_cut(blocks, &cut);
+                    }
+                    7 => {
+                        ed.replace_all("ab", true, "ba");
+                    }
+                    _ => {
+                        let headings: Vec<usize> = (ed.doc().outline().iter())
+                            .filter(|o| o.level == 0)
+                            .map(|o| o.block)
+                            .collect();
+                        if !headings.is_empty() {
+                            let from = headings[random(headings.len())];
+                            let to = headings[random(headings.len())];
+                            ed.move_section(from, to);
+                        }
+                    }
+                }
+                assert_eq!(marked(&ed, keep), "KEEP");
+                for m in ed.marks() {
+                    assert!(m.start <= m.end && ed.clamp(m.end) == m.end, "{m:?}");
+                }
+            }
+            let places = |ed: &Editor| -> Vec<(Pos, Pos)> {
+                ed.marks().iter().map(|m| (m.start, m.end)).collect()
+            };
+            let last = places(&ed);
+            while ed.undo.len() > base {
+                ed.undo();
+            }
+            assert_eq!(places(&ed), first.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>());
+            while ed.can_redo() {
+                ed.redo();
+            }
+            assert_eq!(places(&ed), last);
+        }
     }
 
     #[test]

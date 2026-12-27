@@ -475,7 +475,7 @@ struct Topic {
     points: &'static [(&'static str, &'static str)],
 }
 
-const TOPICS: [Topic; 8] = [
+const TOPICS: [Topic; 9] = [
     Topic {
         name: "Saving",
         points: &[
@@ -547,6 +547,38 @@ const TOPICS: [Topic; 8] = [
                  puts a note away. Names you add there are never marked as misspelt.",
             ),
             ("Find and replace.", "Press Ctrl+F to find something, or Ctrl+H to replace it."),
+        ],
+    },
+    Topic {
+        name: "Comments",
+        points: &[
+            (
+                "Leave yourself a comment.",
+                "Select some words, then press Ctrl+M or right-click and choose Add a comment. \
+                 The words are shaded and get a small sign in the margin. Click the sign to open \
+                 the comment again.",
+            ),
+            (
+                "Find your way back.",
+                "Every comment is under Comments in the sidebar, in the order of your text. \
+                 Search them there, and click one to go to it. F4 goes to the next one and \
+                 Shift+F4 to the one before.",
+            ),
+            (
+                "Link your notes.",
+                "Click Link a note in a comment to connect it to a character, place or note. The \
+                 note then lists the comment too.",
+            ),
+            (
+                "Tick them off.",
+                "Mark a comment as done and it leaves the page. It stays under Done in the \
+                 sidebar in case you need it.",
+            ),
+            (
+                "They follow your words.",
+                "You can edit, move or cut and paste the text, and its comments go along. Only \
+                 you see them: they are never printed or exported.",
+            ),
         ],
     },
     Topic {
@@ -642,6 +674,8 @@ const TOPICS: [Topic; 8] = [
             ("Shift+Enter", "New line in the same paragraph"),
             ("Ctrl+Z, Ctrl+Y", "Undo, redo"),
             ("Ctrl+F, Ctrl+H", "Find, replace"),
+            ("Ctrl+M", "Comment on the selected words"),
+            ("F4, Shift+F4", "Next comment, the one before"),
             ("Ctrl+S", "Save now"),
             ("Ctrl+E", "Export"),
             ("Ctrl+\\", "Show or hide the sidebar"),
