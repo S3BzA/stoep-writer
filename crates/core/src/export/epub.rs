@@ -6,7 +6,7 @@ use anyhow::Result;
 use chrono::Utc;
 
 use super::{package, styled_runs, xml};
-use crate::model::{Block, BlockKind, Document, Style};
+use crate::model::{Block, BlockKind, Document, Medium, Style};
 use crate::project::Meta;
 
 const CSS: &str = "\
@@ -20,6 +20,11 @@ p.break { margin: 1.5em 0; }
 blockquote { margin: 1em 1.4em; }
 blockquote p { text-indent: 0; }
 .title { text-align: center; margin-top: 30%; }
+h1.line { text-align: left; margin: 1em 0; }
+p.line { text-align: left; text-indent: 0; }
+p.centre { text-align: center; }
+p.right { text-align: right; }
+p.quote { margin: 0 1.4em; }
 ";
 
 struct Chapter {
@@ -46,11 +51,40 @@ fn inline(block: &Block) -> String {
     out
 }
 
+/// A line of prose. Readers close up ordinary spaces, and drop empty lines.
+fn line(block: &Block) -> String {
+    let class = match block.kind {
+        BlockKind::Centred => "line centre",
+        BlockKind::RightAligned => "line right",
+        BlockKind::Quote => "line quote",
+        _ => "line",
+    };
+    let mut kept = block.clone();
+    let mut after_space = true;
+    for ch in kept.chars_mut() {
+        let space = ch.c == ' ';
+        if space && after_space {
+            ch.c = '\u{a0}';
+        }
+        after_space = space;
+    }
+    let text = if block.is_blank() { "\u{a0}".to_owned() } else { inline(&kept) };
+    format!("<p class=\"{class}\">{text}</p>\n")
+}
+
 fn chapters(doc: &Document, title: &str) -> Vec<Chapter> {
     let mut out: Vec<Chapter> = Vec::new();
     let mut above: Option<BlockKind> = None;
+    let prose = doc.medium == Medium::Prose;
     for block in &doc.blocks {
-        if block.is_blank() && !matches!(block.kind, BlockKind::SceneBreak | BlockKind::Chapter) {
+        // Empty lines before the first title would be a page of nothing.
+        if prose && block.is_blank() && out.is_empty() && block.kind != BlockKind::Chapter {
+            continue;
+        }
+        if !prose
+            && block.is_blank()
+            && !matches!(block.kind, BlockKind::SceneBreak | BlockKind::Chapter)
+        {
             continue;
         }
         let text = inline(block);
@@ -58,7 +92,8 @@ fn chapters(doc: &Document, title: &str) -> Vec<Chapter> {
             let name = block.text().replace('\n', " ").trim().to_owned();
             let name = if name.is_empty() { format!("{}", out.len() + 1) } else { name };
             let heading = if block.is_blank() { xml(&name) } else { text };
-            out.push(Chapter { title: name, html: format!("<h1>{heading}</h1>\n") });
+            let class = if prose { " class=\"line\"" } else { "" };
+            out.push(Chapter { title: name, html: format!("<h1{class}>{heading}</h1>\n") });
         } else {
             if out.is_empty() {
                 out.push(Chapter { title: title.to_owned(), html: String::new() });
@@ -66,8 +101,9 @@ fn chapters(doc: &Document, title: &str) -> Vec<Chapter> {
             let html = &mut out.last_mut().expect("just added").html;
             html.push_str(&match block.kind {
                 BlockKind::Section => format!("<h2>{text}</h2>\n"),
-                BlockKind::Quote => format!("<blockquote><p>{text}</p></blockquote>\n"),
                 BlockKind::SceneBreak => "<p class=\"break\">* * *</p>\n".to_owned(),
+                _ if prose => line(block),
+                BlockKind::Quote => format!("<blockquote><p>{text}</p></blockquote>\n"),
                 _ if above == Some(BlockKind::Paragraph) => format!("<p>{text}</p>\n"),
                 _ => format!("<p class=\"first\">{text}</p>\n"),
             });

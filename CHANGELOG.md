@@ -4,6 +4,8 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 
 ## 0.2.0
 
+- **Prose**, a third kind of project beside books and screenplays, for poetry and anything that wants no rules. Lines, empty lines and indents stay as you type them. Lines can be centred or right-aligned, titles can start a new page or not, and it has its own Formatting Guide, font and line spacing. It exports to PDF, Word and EPUB.
+- The window no longer has a separate title bar. Its buttons are part of Stoep Writer and take on the colours you choose. Drag the top of the window to move it, and double-click there to fill the screen.
 - **Plan** your story as a mind map: ideas on cards, joined by lines, with your characters, places and notes among them.
 - **Comments**: select some words and leave yourself a reminder such as “Make this less wordy”. Comments stay with their words as you edit. Search them in the sidebar, jump from one to the next, link them to your notes and tick them off. They are never printed or exported.
 - New projects show exactly where they will be saved. You can change your main folder right there, and your existing projects can move along with it.
@@ -16,6 +18,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 - Notes have a Save button in place of Close.
 - The Saved sign in the bottom corner now covers notes too.
 - The New project window fits small screens.
+- The window opens in the middle of the screen, and never larger than it.
 
 ## 0.1.0
 

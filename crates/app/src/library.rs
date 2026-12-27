@@ -12,6 +12,7 @@ use stoep_core::model::Medium;
 use stoep_core::project::{Entry, Library, Meta};
 
 use crate::app::Common;
+use crate::frame;
 use crate::greeting;
 use crate::guides;
 use crate::pattern::{self, Fade};
@@ -74,6 +75,7 @@ impl LibraryScreen {
             .frame(egui::Frame::new().fill(p.desk).inner_margin(margin))
             .show(ui, |ui| {
                 pattern::paint(ui.painter(), ui.ctx().content_rect(), &p, Fade::Up);
+                handle(ui, 98.0);
                 let bar = vec2(ui.available_width(), 62.0);
                 let across = egui::Layout::right_to_left(egui::Align::Center);
                 ui.allocate_ui_with_layout(bar, across, |ui| {
@@ -132,6 +134,7 @@ impl LibraryScreen {
         let p = common.palette;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(p.desk)).show(ui, |ui| {
             pattern::paint(ui.painter(), ui.ctx().content_rect(), &p, Fade::Up);
+            handle(ui, frame::HEIGHT);
         });
         let name = self.name.get_or_insert_with(|| common.settings.author.clone());
         let (mut keep, mut skip) = (false, false);
@@ -142,7 +145,7 @@ impl LibraryScreen {
                     ui.set_width(400.0);
                     ui.label(title("Welcome to Stoep Writer", 30.0));
                     ui.add_space(2.0);
-                    ui.label("A quiet place to write books and screenplays.");
+                    ui.label("A quiet place to write books, screenplays and poetry.");
                     ui.add_space(20.0);
                     let field = field(ui, "What is your name?", name, "Your name");
                     // Before asking for the keyboard, which Enter has let go of.
@@ -180,7 +183,7 @@ impl LibraryScreen {
         ui.vertical_centered(|ui| {
             ui.label(title("Every story starts with an empty page.", 28.0));
             ui.add_space(4.0);
-            ui.weak("Start a book or a screenplay. Stoep Writer takes care of the formatting.");
+            ui.weak("Start a book, a screenplay or some prose. Stoep Writer takes care of the formatting.");
             ui.add_space(18.0);
             if primary(ui, &common.palette, "Start writing").clicked() {
                 self.start(common);
@@ -242,15 +245,16 @@ impl LibraryScreen {
         let mut created = None;
         let mut close = false;
         let meta = self.draft.as_mut()?;
-        close |= dialog(ctx, "new-project", "A new project", 460.0, |ui| {
+        close |= dialog(ctx, "new-project", "A new project", 540.0, |ui| {
             let mut enter = false;
             // In a small window this part scrolls, so that the rest stays.
             let room = (ctx.content_rect().height() - 290.0).max(120.0);
             ScrollArea::vertical().max_height(room).auto_shrink([false, true]).show(ui, |ui| {
-                ui.columns_const(|[book, script]| {
+                ui.columns_const(|[book, script, prose]| {
                     for (ui, medium, about) in [
                         (book, Medium::Novel, "Novels, novellas, memoirs"),
-                        (script, Medium::Screenplay, "Film and television scripts"),
+                        (script, Medium::Screenplay, "Film and television"),
+                        (prose, Medium::Prose, "Poetry and looser pieces"),
                     ] {
                         if medium_choice(ui, common, meta.medium == medium, medium.label(), about) {
                             *meta = Meta {
@@ -319,6 +323,12 @@ impl LibraryScreen {
     }
 }
 
+/// Lets the window be dragged by the top of the screen.
+fn handle(ui: &Ui, height: f32) {
+    let window = ui.ctx().content_rect();
+    frame::handle(ui, window.with_max_y(window.top() + height));
+}
+
 /// Exactly where the new project will be, and a way to change that.
 fn saved_in(ui: &mut Ui, common: &mut Common, title: &str) {
     let edge = Stroke::new(1.0, common.palette.line);
@@ -341,7 +351,8 @@ fn saved_in(ui: &mut Ui, common: &mut Common, title: &str) {
     });
 }
 
-/// Page size, and for books whether to see a manuscript or a paperback.
+/// Page size, for books whether to see a manuscript or a paperback, and for
+/// prose what to do with titles.
 pub fn page_choices(ui: &mut Ui, meta: &mut Meta) -> bool {
     let mut changed = false;
     if meta.medium == Medium::Novel {
@@ -350,10 +361,20 @@ pub fn page_choices(ui: &mut Ui, meta: &mut Meta) -> bool {
             changed |= choices(ui, &mut meta.format, &options);
         });
     }
-    if meta.medium == Medium::Screenplay || meta.format == BookFormat::Manuscript {
+    if meta.medium != Medium::Novel || meta.format == BookFormat::Manuscript {
         row(ui, "Paper", |ui| {
             let options = [Paper::Letter, Paper::A4].map(|x| (x, x.label()));
             changed |= choices(ui, &mut meta.paper, &options);
+        });
+    }
+    if meta.medium == Medium::Prose {
+        row(ui, "Each title starts", |ui| {
+            let options = [(false, "On the same page"), (true, "On a new page")];
+            changed |= choices(ui, &mut meta.title_pages, &options);
+        });
+        row(ui, "Title page in exports", |ui| {
+            let options = [(false, "Leave out"), (true, "Include")];
+            changed |= choices(ui, &mut meta.front_page, &options);
         });
     }
     changed
@@ -405,9 +426,13 @@ fn card(ui: &mut Ui, common: &Common, entry: &Entry) -> egui::Response {
     painter.add(shadow.as_shape(rect, CornerRadius::same(6)));
     let edge = if response.has_focus() { p.accent } else { p.line };
     painter.rect(rect, CornerRadius::same(6), p.page, Stroke::new(1.0, edge), StrokeKind::Inside);
-    // A binding down the left edge tells books from scripts at a glance.
+    // A binding down the left edge tells them apart at a glance.
     let spine = Rect::from_min_max(rect.min, pos2(rect.left() + 5.0, rect.bottom()));
-    let colour = if meta.medium == Medium::Novel { p.accent } else { p.grammar };
+    let colour = match meta.medium {
+        Medium::Novel => p.accent,
+        Medium::Screenplay => p.grammar,
+        Medium::Prose => p.faint,
+    };
     painter.rect_filled(spine, CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, colour);
 
     let inner = rect.shrink2(vec2(20.0, 16.0));
@@ -419,7 +444,7 @@ fn card(ui: &mut Ui, common: &Common, entry: &Entry) -> egui::Response {
     let length = match (meta.medium, meta.words) {
         (_, 0) => "Nothing written yet".to_owned(),
         (Medium::Screenplay, _) => count(meta.pages, "page", "pages"),
-        (Medium::Novel, n) => count(n, "word", "words"),
+        (Medium::Novel | Medium::Prose, n) => count(n, "word", "words"),
     };
     let about = format!("{}  ·  {length}", meta.medium.label());
     let base = inner.left_bottom();

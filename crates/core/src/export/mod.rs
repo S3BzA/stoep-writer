@@ -27,7 +27,7 @@ impl Format {
     pub fn all_for(medium: Medium) -> &'static [Self] {
         match medium {
             Medium::Screenplay => &[Self::Pdf, Self::Fdx, Self::Docx],
-            Medium::Novel => &[Self::Pdf, Self::Docx, Self::Epub],
+            Medium::Novel | Medium::Prose => &[Self::Pdf, Self::Docx, Self::Epub],
         }
     }
 
@@ -66,6 +66,11 @@ pub fn export(format: Format, doc: &Document, config: &Config, meta: &Meta) -> R
         Format::Fdx => Ok(fdx::write(doc, meta).into_bytes()),
         Format::Epub => epub::write(doc, meta),
     }
+}
+
+/// Whether the title and the author come first, on a page of their own.
+fn has_front(doc: &Document, meta: &Meta) -> bool {
+    doc.medium != Medium::Prose || meta.front_page
 }
 
 /// Escapes text for XML and drops characters XML cannot hold.

@@ -9,7 +9,7 @@ use eframe::egui::text::CCursorRange;
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     self, Align, Button, Context, Frame, Id, Key, Layout, Margin, Modifiers, Panel, Rect, RichText,
-    Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use stoep_core::editor::{Editor, Match, Pos};
 use stoep_core::export::{Format, export};
@@ -21,6 +21,7 @@ use stoep_core::proof::{Proofer, name_words};
 
 use crate::app::Common;
 use crate::canvas::{Ask, Canvas, Sheet, View};
+use crate::frame;
 use crate::guides;
 use crate::library::{OWN_AUTHOR, page_choices};
 use crate::planner::{self, PLAN_ZOOM, Planner};
@@ -92,7 +93,9 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(ctx: &Context, project: Project, mut doc: Document, common: &mut Common) -> Self {
         // After a bare chapter heading, the next thing to write is its text.
-        if doc.blocks.last().is_some_and(|b| b.kind == BlockKind::Chapter) {
+        if doc.medium == Medium::Novel
+            && doc.blocks.last().is_some_and(|b| b.kind == BlockKind::Chapter)
+        {
             doc.blocks.push(Block::new(BlockKind::Paragraph, ""));
         }
         let marks = project.comments.iter().map(|c| c.locate(&doc)).collect();
@@ -323,7 +326,7 @@ impl Workspace {
         let ctx = ui.ctx().clone();
         let mut leave = false;
         self.editor.smart_punctuation =
-            common.settings.smart_punctuation && self.medium() == Medium::Novel;
+            common.settings.smart_punctuation && self.medium() != Medium::Screenplay;
         self.sheet.configure(&self.editor, config(&self.project, common));
         self.shortcuts(&ctx, common);
 
@@ -331,7 +334,15 @@ impl Workspace {
         let bar = Frame::new().fill(p.desk).inner_margin(Margin::symmetric(14, 8));
         if !common.focus {
             Panel::top("bar").frame(bar).show_separator_line(false).show(ui, |ui| {
-                leave = self.top_bar(ui, common);
+                let strip = frame::strip(&ctx);
+                let window = ctx.content_rect();
+                frame::handle(ui, window.with_max_y(window.top() + strip + frame::HEIGHT));
+                ui.add_space(strip);
+                let mut rest = ui.available_rect_before_wrap();
+                rest.max.x -= frame::room(&ctx);
+                ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
+                    leave = self.top_bar(ui, common);
+                });
             });
             Panel::bottom("status")
                 .frame(bar.inner_margin(Margin::symmetric(14, 5)))
@@ -462,10 +473,11 @@ impl Workspace {
         if pressed(Modifiers::NONE, Key::F1) {
             self.toggle_guide();
         }
-        if self.medium() == Medium::Novel
+        let medium = self.medium();
+        if medium != Medium::Screenplay
             && let Some(slide) = &mut self.guide
         {
-            guides::turn_slides(ctx, slide);
+            guides::turn_slides(ctx, medium, slide);
         }
         // Esc first closes what is open on top, then leaves focus mode.
         let busy = self.details
@@ -521,17 +533,20 @@ impl Workspace {
                     self.toggle_guide();
                 }
             });
-            // The title sits in the middle of the window, or between the
-            // buttons when there is no room for that.
+            // The title sits in the middle of the window, or as near to that as
+            // the buttons allow. It is never wider than it needs to be, since
+            // the window can be dragged by what is left.
+            let name = self.project.meta.display_title().to_owned();
+            let galley =
+                ui.painter().layout_no_wrap(name.clone(), serif(18.0), egui::Color32::WHITE);
+            let name = RichText::new(name).font(serif(18.0));
             let bar = ui.max_rect();
-            let name = RichText::new(self.project.meta.display_title()).font(serif(18.0));
-            let (left, right) = (left + 8.0, right - 8.0);
-            let half = (bar.center().x - left).min(right - bar.center().x);
-            let spot = if half >= 90.0 {
-                Rect::from_center_size(bar.center(), vec2(2.0 * half.min(210.0), bar.height()))
-            } else {
-                Rect::from_x_y_ranges(left..=right.max(left + 40.0), bar.y_range())
-            };
+            let (left, right) = (left + 16.0, (right - 16.0).max(left + 56.0));
+            let width = (galley.size().x + 24.0).min(420.0).min(right - left);
+            let middle = ui.ctx().content_rect().center().x;
+            let middle = middle.clamp(left + width / 2.0, right - width / 2.0);
+            let spot =
+                Rect::from_center_size(pos2(middle, bar.center().y), vec2(width, bar.height()));
             let button = Button::new(name).frame_when_inactive(false).truncate();
             if ui.place(spot, button).on_hover_text("Title page, format and target").clicked() {
                 self.details = true;
@@ -563,9 +578,10 @@ impl Workspace {
                 return;
             }
             let kind = self.editor.kind();
-            let menu = quiet_menu(ui, kind.label(), |ui| {
-                for (i, k) in self.medium().kinds().iter().enumerate() {
-                    let button = Button::new(k.label())
+            let medium = self.medium();
+            let menu = quiet_menu(ui, medium.name_of(kind), |ui| {
+                for (i, k) in medium.kinds().iter().enumerate() {
+                    let button = Button::new(medium.name_of(*k))
                         .selected(*k == kind)
                         .shortcut_text(format!("Ctrl+{}", i + 1));
                     if ui.add(button).clicked() {
@@ -792,12 +808,14 @@ impl Workspace {
             ui.weak(match self.medium() {
                 Medium::Novel => "Chapters appear here.",
                 Medium::Screenplay => "Scenes appear here.",
+                Medium::Prose => "Titles appear here.",
             });
         }
         ui.add_space(8.0);
         let label = match self.medium() {
             Medium::Novel => "+  Chapter",
             Medium::Screenplay => "+  Scene",
+            Medium::Prose => "+  Title",
         };
         if quiet(ui, RichText::new(label).color(p.accent)).clicked() {
             self.plan(false);
@@ -806,7 +824,7 @@ impl Workspace {
                 Medium::Novel => {
                     self.editor.add_section(&format!("Chapter {}", ordinal(chapters + 1)))
                 }
-                Medium::Screenplay => self.editor.add_section(""),
+                Medium::Screenplay | Medium::Prose => self.editor.add_section(""),
             }
             self.canvas.reveal(true);
         }
@@ -1179,14 +1197,15 @@ impl Workspace {
 
     fn show_guide(&mut self, ctx: &Context, common: &mut Common) {
         let Some(slide) = &mut self.guide else { return };
-        let open = match self.project.meta.medium {
+        let medium = self.project.meta.medium;
+        let open = match medium {
             // The cheat sheet stays beside the page. Esc closes it.
             Medium::Screenplay => {
                 guides::cheat_sheet(ctx, common)
                     && !(ctx.input(|i| i.key_pressed(Key::Escape))
                         && !egui::Popup::is_any_open(ctx))
             }
-            Medium::Novel => guides::book_slides(ctx, common, slide),
+            Medium::Novel | Medium::Prose => guides::show_slides(ctx, common, medium, slide),
         };
         if !open {
             self.toggle_guide();
@@ -1208,7 +1227,8 @@ fn config(project: &Project, common: &mut Common) -> Config {
         format: meta.format,
         font,
         font_size: common.settings.font(meta.medium).1,
-        spacing: common.settings.spacing,
+        spacing: common.settings.spacing(meta.medium),
+        title_pages: meta.title_pages,
         title: meta.title.clone(),
         author: meta.author.clone(),
     }

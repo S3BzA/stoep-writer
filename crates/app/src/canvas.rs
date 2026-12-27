@@ -425,8 +425,8 @@ impl Canvas {
             Key::Minus if m.command => asks.push(Ask::Zoom(Zoom::Out)),
             Key::Num0 if m.command => asks.push(Ask::Zoom(Zoom::Reset)),
             _ if m.command && !m.shift && !m.alt => {
-                const DIGITS: [Key; 6] =
-                    [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
+                const DIGITS: [Key; 7] =
+                    [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7];
                 if let Some(n) = DIGITS.iter().position(|d| *d == key)
                     && let Some(kind) = editor.medium().kinds().get(n)
                 {
@@ -596,8 +596,9 @@ impl Canvas {
             ui.close();
         }
         ui.menu_button("Format as", |ui| {
-            for kind in editor.medium().kinds() {
-                if ui.selectable_label(editor.kind() == *kind, kind.label()).clicked() {
+            let medium = editor.medium();
+            for kind in medium.kinds() {
+                if ui.selectable_label(editor.kind() == *kind, medium.name_of(*kind)).clicked() {
                     editor.set_kind(*kind);
                     ui.close();
                 }

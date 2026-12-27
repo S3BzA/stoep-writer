@@ -49,8 +49,11 @@ pub struct Settings {
     pub book_size: f32,
     pub script_font: String,
     pub script_size: f32,
+    pub prose_font: String,
+    pub prose_size: f32,
     /// Line spacing for book manuscripts.
     pub spacing: f32,
+    pub prose_spacing: f32,
     /// How large pages appear; 1.0 is life size.
     pub zoom: f32,
     pub spelling: bool,
@@ -87,7 +90,10 @@ impl Default for Settings {
             book_size: 12.0,
             script_font: SCRIPT_FONT.into(),
             script_size: 12.0,
+            prose_font: BOOK_FONT.into(),
+            prose_size: 12.0,
             spacing: 2.0,
+            prose_spacing: 1.5,
             zoom: 1.0,
             spelling: true,
             grammar: true,
@@ -128,7 +134,9 @@ impl Settings {
         };
         self.book_size = within(self.book_size, 8.0, 24.0, 12.0);
         self.script_size = within(self.script_size, 8.0, 24.0, 12.0);
+        self.prose_size = within(self.prose_size, 8.0, 24.0, 12.0);
         self.spacing = within(self.spacing, 1.0, 3.0, 2.0);
+        self.prose_spacing = within(self.prose_spacing, 1.0, 3.0, 1.5);
         self.zoom = within(self.zoom, *PAGE_ZOOM.start(), *PAGE_ZOOM.end(), 1.0);
     }
 
@@ -150,7 +158,13 @@ impl Settings {
         match medium {
             Medium::Screenplay => (&self.script_font, self.script_size),
             Medium::Novel => (&self.book_font, self.book_size),
+            Medium::Prose => (&self.prose_font, self.prose_size),
         }
+    }
+
+    /// Between lines; 2.0 is double. Screenplays and paperbacks have their own.
+    pub fn spacing(&self, medium: Medium) -> f32 {
+        if medium == Medium::Prose { self.prose_spacing } else { self.spacing }
     }
 }
 

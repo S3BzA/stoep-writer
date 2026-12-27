@@ -18,6 +18,10 @@ stoep-core = { path = "../core" }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 
+# Already used by eframe, which does not pass on the colour of the border.
+[target.'cfg(windows)'.dependencies]
+winit = { version = "0.30.13", default-features = false }
+
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
 tempfile = "3.27.0"

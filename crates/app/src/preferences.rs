@@ -136,15 +136,18 @@ fn fonts(ui: &mut Ui, common: &mut Common, medium: Option<Medium>) {
     let families = ui.ctx().data_mut(|d| {
         d.get_temp_mut_or_insert_with(Id::unique("families"), || common.fonts.families()).clone()
     });
-    for (which, label, usual) in
-        [(Medium::Novel, "Books", BOOK_FONT), (Medium::Screenplay, "Screenplays", SCRIPT_FONT)]
-    {
+    for (which, label, usual) in [
+        (Medium::Novel, "Books", BOOK_FONT),
+        (Medium::Screenplay, "Screenplays", SCRIPT_FONT),
+        (Medium::Prose, "Prose", BOOK_FONT),
+    ] {
         let mut chosen = common.settings.font(which).0.to_owned();
         let before = chosen.clone();
         let settings = &mut common.settings;
         let size = match which {
             Medium::Novel => &mut settings.book_size,
             Medium::Screenplay => &mut settings.script_size,
+            Medium::Prose => &mut settings.prose_size,
         };
         row(ui, label, |ui| {
             ui.add(
@@ -163,6 +166,7 @@ fn fonts(ui: &mut Ui, common: &mut Common, medium: Option<Medium>) {
                 match which {
                     Medium::Novel => common.settings.book_font = chosen.clone(),
                     Medium::Screenplay => common.settings.script_font = chosen.clone(),
+                    Medium::Prose => common.settings.prose_font = chosen.clone(),
                 }
             }
         }
@@ -182,11 +186,17 @@ fn fonts(ui: &mut Ui, common: &mut Common, medium: Option<Medium>) {
             }
         }
     }
-    if medium != Some(Medium::Screenplay) {
-        row(ui, "Manuscript line spacing", |ui| {
-            let options = [(2.0, "Double"), (1.5, "1.5"), (1.15, "Close")];
-            choices(ui, &mut common.settings.spacing, &options);
-        });
+    let settings = &mut common.settings;
+    for (which, label, spacing) in [
+        (Medium::Novel, "Manuscript line spacing", &mut settings.spacing),
+        (Medium::Prose, "Prose line spacing", &mut settings.prose_spacing),
+    ] {
+        if medium.is_none_or(|m| m == which) {
+            row(ui, label, |ui| {
+                let options = [(2.0, "Double"), (1.5, "1.5"), (1.15, "Close")];
+                choices(ui, spacing, &options);
+            });
+        }
     }
 }
 

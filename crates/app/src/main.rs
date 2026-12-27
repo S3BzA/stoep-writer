@@ -3,6 +3,7 @@
 
 use eframe::egui::{IconData, ViewportBuilder};
 use stoep_writer::app::{App, Places};
+use stoep_writer::frame;
 
 /// A folded page on a warm ground, drawn here so there is no image to ship.
 fn icon() -> IconData {
@@ -30,13 +31,16 @@ fn main() -> eframe::Result {
             .with_title("Stoep Writer")
             .with_app_id("stoep-writer")
             .with_icon(icon())
+            .with_decorations(!frame::OWN)
             .with_inner_size([1240.0, 860.0])
             .with_min_inner_size([720.0, 480.0]),
+        centered: true,
+        window_builder: Some(Box::new(frame::fit)),
         ..Default::default()
     };
     eframe::run_native(
         "Stoep Writer",
         options,
-        Box::new(|_| Ok(Box::new(App::new(Places::find())))),
+        Box::new(|cc| Ok(Box::new(App::open(Places::find(), cc)))),
     )
 }

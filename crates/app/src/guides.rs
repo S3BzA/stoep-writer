@@ -1,5 +1,5 @@
 //! Help: how the application works, a screenplay cheat sheet, and slides
-//! that show what each kind of paragraph in a book is for.
+//! that show what each kind of paragraph in a book or in prose is for.
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
@@ -18,28 +18,48 @@ use crate::widgets::{dialog, entry, primary, quiet, title};
 type Line = (BlockKind, &'static str);
 
 /// Where a kind of paragraph sits, as parts of the width of the text.
-fn place(kind: BlockKind) -> (f32, f32, Align) {
+fn place(kind: BlockKind, medium: Medium) -> (f32, f32, Align) {
     match kind {
+        BlockKind::Chapter if medium == Medium::Prose => (0.0, 1.0, Align::Min),
         BlockKind::Character => (2.2 / 6.0, 3.3 / 6.0, Align::Min),
         BlockKind::Parenthetical => (1.6 / 6.0, 2.4 / 6.0, Align::Min),
         BlockKind::Dialogue => (1.0 / 6.0, 3.5 / 6.0, Align::Min),
-        BlockKind::Transition => (0.0, 1.0, Align::Max),
-        BlockKind::Chapter | BlockKind::SceneBreak => (0.0, 1.0, Align::Center),
+        BlockKind::Transition | BlockKind::RightAligned => (0.0, 1.0, Align::Max),
+        BlockKind::Chapter | BlockKind::SceneBreak | BlockKind::Centred => {
+            (0.0, 1.0, Align::Center)
+        }
         BlockKind::Quote => (0.08, 0.84, Align::Min),
         _ => (0.0, 1.0, Align::Min),
     }
 }
 
 /// A piece of a page. With a `subject`, everything else on it is faint.
-fn sample(ui: &mut Ui, p: &Palette, size: f32, lines: &[Line], subject: Option<BlockKind>) {
+fn sample(
+    ui: &mut Ui,
+    p: &Palette,
+    size: f32,
+    medium: Medium,
+    lines: &[Line],
+    subject: Option<BlockKind>,
+) {
+    let prose = medium == Medium::Prose;
     let mut above = None;
     for (kind, text) in lines {
         let kind = *kind;
-        let (left, width, align) = place(kind);
+        if text.is_empty() {
+            ui.add_space(size * 1.3);
+            above = Some(kind);
+            continue;
+        }
+        let (left, width, align) = place(kind, medium);
         let full = ui.available_width();
         let (scale, style, gap) = match kind {
             BlockKind::Chapter => (1.4, Style::PLAIN, 0.0),
             BlockKind::Section => (1.1, Style::ITALIC, 0.5),
+            _ if prose => match above {
+                Some(BlockKind::Chapter) => (1.0, Style::PLAIN, 0.4),
+                _ => (1.0, Style::PLAIN, 0.0),
+            },
             BlockKind::Quote => (1.0, Style::PLAIN, 0.4),
             _ if matches!(above, Some(BlockKind::Chapter | BlockKind::Quote)) => {
                 (1.0, Style::PLAIN, 0.6)
@@ -50,11 +70,8 @@ fn sample(ui: &mut Ui, p: &Palette, size: f32, lines: &[Line], subject: Option<B
             ui.add_space(gap * size);
         }
         // Only a paragraph that follows another is indented.
-        let indent = if kind == BlockKind::Paragraph && above == Some(BlockKind::Paragraph) {
-            size * 1.4
-        } else {
-            0.0
-        };
+        let follows = kind == BlockKind::Paragraph && above == Some(BlockKind::Paragraph);
+        let indent = if follows && !prose { size * 1.4 } else { 0.0 };
         let ink = if subject.is_none_or(|s| s == kind) { p.ink } else { p.faint };
         let mut job = LayoutJob { halign: align, ..LayoutJob::default() };
         job.wrap.max_width = full * width;
@@ -276,7 +293,8 @@ pub fn cheat_sheet(ctx: &Context, common: &Common) -> bool {
                         paper(&p).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            sample(ui, &p, 12.0, element.lines, Some(element.kind));
+                            let subject = Some(element.kind);
+                            sample(ui, &p, 12.0, Medium::Screenplay, element.lines, subject);
                         });
                         for text in element.about {
                             point(ui, text);
@@ -300,7 +318,7 @@ pub fn cheat_sheet(ctx: &Context, common: &Common) -> bool {
     open
 }
 
-// ---- Slides about books ---------------------------------------------------
+// ---- Slides about books and prose -----------------------------------------
 
 struct Slide {
     name: &'static str,
@@ -399,11 +417,112 @@ const SLIDES: [Slide; 7] = {
     ]
 };
 
+const PROSE_SLIDES: [Slide; 8] = {
+    use BlockKind::*;
+    [
+        Slide {
+            name: "Title",
+            lines: &[
+                (Chapter, "Highveld, January"),
+                (Paragraph, "All afternoon the clouds"),
+                (Paragraph, "practise being mountains."),
+            ],
+            subject: Some(Chapter),
+            about: "Names a poem or a piece. It appears in the outline, where you can jump to it \
+                    or drag it into a new order. Click the project’s name at the top of the \
+                    window to choose whether each title starts a new page.",
+            how: "Press Ctrl+1, or type # and a space. You can also use + Title in the outline.",
+        },
+        Slide {
+            name: "Subheading",
+            lines: &[
+                (Paragraph, "until the road was gone."),
+                (Paragraph, ""),
+                (Section, "ii. After"),
+                (Paragraph, "The frogs are first to speak."),
+            ],
+            subject: Some(Section),
+            about: "Names a part of a longer piece, such as a numbered section of a poem.",
+            how: "Press Ctrl+2, or type ## and a space.",
+        },
+        Slide {
+            name: "Text",
+            lines: &[
+                (Paragraph, "The kettle knows"),
+                (Paragraph, "\u{2003}\u{2003}before I do"),
+                (Paragraph, ""),
+                (Paragraph, "that you are at the gate."),
+            ],
+            subject: Some(Paragraph),
+            about: "Everything else. Your lines stay just as you type them: nothing is indented \
+                    or spaced for you, and an empty line is only an empty line.",
+            how: "Press Enter for a new line, twice for a gap. Tab indents a line, and \
+                  Shift+Tab takes that away. Ctrl+3 turns any line back into text.",
+        },
+        Slide {
+            name: "Centred",
+            lines: &[(Centred, "small"), (Centred, "then wider"), (Centred, "than the whole sky")],
+            subject: Some(Centred),
+            about: "Sits in the middle of the page: a dedication, or a poem with a shape of its \
+                    own.",
+            how: "Press Ctrl+4. The lines after it are centred too, until you press Ctrl+3.",
+        },
+        Slide {
+            name: "Right-aligned",
+            lines: &[
+                (Paragraph, "Keep the lamp lit. I am nearly home."),
+                (RightAligned, "Calvinia, 1987"),
+            ],
+            subject: Some(RightAligned),
+            about: "Ends at the right edge: a signature, a date, or the name below a quote.",
+            how: "Press Ctrl+5. Press Ctrl+3 to go back to the left.",
+        },
+        Slide {
+            name: "Quote",
+            lines: &[
+                (Paragraph, "Ouma’s recipe began:"),
+                (Quote, "First, be patient."),
+                (Paragraph, "I never got past that."),
+            ],
+            subject: Some(Quote),
+            about: "Sets lines apart by moving them in from both sides: someone else’s words, or \
+                    an epigraph below a title.",
+            how: "Press Ctrl+6, or type > and a space. Press Enter on an empty line to go back.",
+        },
+        Slide {
+            name: "Break",
+            lines: &[
+                (Paragraph, "and that was the last of the summer."),
+                (SceneBreak, "* * *"),
+                (Paragraph, "Frost on the tap this morning."),
+            ],
+            subject: Some(SceneBreak),
+            about: "Three stars between two parts. Use it when an empty line is not enough of a \
+                    pause.",
+            how: "Press Ctrl+7, or type *** and press Enter.",
+        },
+        Slide {
+            name: "Italic and bold",
+            lines: &[
+                (Paragraph, "She said *stay*, and the door"),
+                (Paragraph, "said **nothing** at all."),
+            ],
+            subject: None,
+            about: "Use them wherever you like. This is the one place without rules.",
+            how: "Press Ctrl+I, Ctrl+B or Ctrl+U, before typing or with text selected.",
+        },
+    ]
+};
+
+fn slides(medium: Medium) -> &'static [Slide] {
+    if medium == Medium::Prose { &PROSE_SLIDES } else { &SLIDES }
+}
+
 /// Moves through the slides with the arrow keys, before the page sees them.
-pub fn turn_slides(ctx: &Context, at: &mut usize) {
+pub fn turn_slides(ctx: &Context, medium: Medium, at: &mut usize) {
     let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
     if pressed(Key::ArrowRight) {
-        *at = (*at + 1).min(SLIDES.len() - 1);
+        *at = (*at + 1).min(slides(medium).len() - 1);
     }
     if pressed(Key::ArrowLeft) {
         *at = at.saturating_sub(1);
@@ -411,11 +530,12 @@ pub fn turn_slides(ctx: &Context, at: &mut usize) {
 }
 
 /// Returns false once it is closed.
-pub fn book_slides(ctx: &Context, common: &mut Common, at: &mut usize) -> bool {
+pub fn show_slides(ctx: &Context, common: &mut Common, medium: Medium, at: &mut usize) -> bool {
     let p = common.palette;
-    let slide = &SLIDES[*at];
+    let slides = slides(medium);
+    let slide = &slides[*at];
     let mut close = false;
-    close |= dialog(ctx, "book-slides", name(Medium::Novel), 500.0, |ui| {
+    close |= dialog(ctx, "slides", name(medium), 500.0, |ui| {
         ui.label(title(slide.name, 19.0));
         ui.add_space(4.0);
         // Every slide is the same height, so that the buttons stay put.
@@ -425,7 +545,7 @@ pub fn book_slides(ctx: &Context, common: &mut Common, at: &mut usize) -> bool {
             if slide.lines.is_empty() {
                 two_pages(ui, &p);
             } else {
-                sample(ui, &p, 17.0, slide.lines, slide.subject);
+                sample(ui, &p, 17.0, medium, slide.lines, slide.subject);
             }
         });
         ui.add_space(8.0);
@@ -437,16 +557,20 @@ pub fn book_slides(ctx: &Context, common: &mut Common, at: &mut usize) -> bool {
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let last = *at + 1 == SLIDES.len();
+            let last = *at + 1 == slides.len();
             if ui.add_enabled(*at > 0, egui::Button::new("Back")).clicked() {
                 *at -= 1;
             }
             if primary(ui, &p, if last { "Done" } else { "Next" }).clicked() {
                 if last { close = true } else { *at += 1 }
             }
-            ui.weak(format!("{} of {}", *at + 1, SLIDES.len()));
+            ui.weak(format!("{} of {}", *at + 1, slides.len()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 close |= quiet(ui, "Close").clicked();
+                // Only books open with it.
+                if medium != Medium::Novel {
+                    return;
+                }
                 let mut never = !common.settings.guide_on_open;
                 let about = "It opens with every book until you tick this. You can always find \
                              it at the top of the window.";
@@ -463,7 +587,7 @@ pub fn book_slides(ctx: &Context, common: &mut Common, at: &mut usize) -> bool {
 pub fn name(medium: Medium) -> &'static str {
     match medium {
         Medium::Screenplay => "Cheat sheet",
-        Medium::Novel => "Formatting Guide",
+        Medium::Novel | Medium::Prose => "Formatting Guide",
     }
 }
 
@@ -493,7 +617,7 @@ const TOPICS: [Topic; 9] = [
             (
                 "Your files are yours.",
                 "Each project is an ordinary folder. The text is a plain file that other \
-                 programs can open: Markdown for books, Fountain for screenplays.",
+                 programs can open: Markdown for books and prose, Fountain for screenplays.",
             ),
             (
                 "Choose where.",
@@ -517,14 +641,19 @@ const TOPICS: [Topic; 9] = [
                  paragraphs indent themselves and an empty line becomes a scene break.",
             ),
             (
+                "Or without rules.",
+                "Prose is for poetry and anything that wants its own shape. Every line and empty \
+                 line stays as you type it, and Tab indents.",
+            ),
+            (
                 "Change it any time.",
                 "The bottom left corner shows what the current paragraph is. Click it to choose \
                  something else.",
             ),
             (
                 "Open the guide with F1.",
-                "Screenplays have a cheat sheet that stays open while you write. Books have a \
-                 Formatting Guide: a few slides showing what each option is for.",
+                "Screenplays have a cheat sheet that stays open while you write. Books and prose \
+                 have a Formatting Guide: a few slides showing what each option is for.",
             ),
             (
                 "Let it finish names.",
@@ -674,7 +803,8 @@ const TOPICS: [Topic; 9] = [
             ("F1", "Cheat sheet or formatting guide"),
             ("F2", "Plan"),
             ("F11", "Focus mode"),
-            ("Ctrl+1 to Ctrl+6", "What the paragraph is"),
+            ("Ctrl+1 to Ctrl+7", "What the paragraph is"),
+            ("Tab, Shift+Tab", "In prose, indent a line or take that away"),
             ("Ctrl+B, I, U", "Bold, italic, underline"),
             ("Shift+Enter", "New line in the same paragraph"),
             ("Ctrl+Z, Ctrl+Y", "Undo, redo"),
@@ -770,10 +900,13 @@ mod tests {
     fn guides_cover_every_kind_in_menu_order() {
         let sheet: Vec<_> = ELEMENTS.iter().map(|e| e.kind).collect();
         assert_eq!(sheet, Medium::Screenplay.kinds());
-        let slides: Vec<_> = SLIDES.iter().filter_map(|s| s.subject).collect();
-        assert_eq!(slides, Medium::Novel.kinds());
-        for (slide, kind) in SLIDES.iter().zip(Medium::Novel.kinds()) {
-            assert_eq!(slide.name, kind.label());
+        for medium in [Medium::Novel, Medium::Prose] {
+            let subjects: Vec<_> = slides(medium).iter().filter_map(|s| s.subject).collect();
+            assert_eq!(subjects, medium.kinds());
+            for (i, (slide, kind)) in slides(medium).iter().zip(medium.kinds()).enumerate() {
+                assert_eq!(slide.name, medium.name_of(*kind));
+                assert!(slide.how.contains(&format!("Ctrl+{}", i + 1)), "{}", slide.name);
+            }
         }
     }
 }

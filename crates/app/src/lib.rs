@@ -3,6 +3,7 @@
 
 pub mod app;
 mod canvas;
+pub mod frame;
 mod greeting;
 mod guides;
 mod library;

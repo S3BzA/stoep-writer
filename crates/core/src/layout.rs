@@ -67,8 +67,10 @@ pub struct Config {
     pub format: BookFormat,
     pub font: Arc<FontSet>,
     pub font_size: f32,
-    /// Line spacing for manuscripts; 2.0 is double.
+    /// Line spacing for manuscripts and prose; 2.0 is double.
     pub spacing: f32,
+    /// Whether each title in prose starts a new page.
+    pub title_pages: bool,
     pub title: String,
     pub author: String,
 }
@@ -81,6 +83,7 @@ impl PartialEq for Config {
             && self.format == other.format
             && self.font_size == other.font_size
             && self.spacing == other.spacing
+            && self.title_pages == other.title_pages
             && self.title == other.title
             && self.author == other.author
     }
@@ -99,6 +102,10 @@ pub struct Geometry {
 impl Config {
     pub fn is_paperback(&self) -> bool {
         self.medium == Medium::Novel && self.format == BookFormat::Paperback
+    }
+
+    fn is_prose(&self) -> bool {
+        self.medium == Medium::Prose
     }
 
     pub fn geometry(&self) -> Geometry {
@@ -135,7 +142,7 @@ impl Config {
             // Six lines to the inch at 12 point.
             Medium::Screenplay => self.font_size,
             Medium::Novel if self.is_paperback() => self.text_size() * 1.3,
-            Medium::Novel => self.font_size * 1.15 * self.spacing,
+            Medium::Novel | Medium::Prose => self.font_size * 1.15 * self.spacing,
         }
     }
 
@@ -159,13 +166,17 @@ impl Config {
             BlockKind::Character => at(3.7, 3.3),
             BlockKind::Parenthetical => at(3.1, 2.4),
             BlockKind::Dialogue => at(2.5, 3.5),
-            BlockKind::Transition => Shape { align: Align::Right, ..body },
+            BlockKind::Transition | BlockKind::RightAligned => {
+                Shape { align: Align::Right, ..body }
+            }
             BlockKind::Chapter => {
                 let size = size * 1.4;
-                Shape { size, line: line.max(size * 1.2), align: Align::Centre, ..body }
+                let align = if self.is_prose() { Align::Left } else { Align::Centre };
+                Shape { size, line: line.max(size * 1.2), align, ..body }
             }
             BlockKind::Section => Shape { style: Style::ITALIC, size: size * 1.1, ..body },
-            BlockKind::SceneBreak => Shape { align: Align::Centre, ..body },
+            BlockKind::SceneBreak | BlockKind::Centred => Shape { align: Align::Centre, ..body },
+            BlockKind::Paragraph if self.is_prose() => body,
             BlockKind::Paragraph => {
                 let indent = if self.is_paperback() { size * 1.4 } else { 0.5 * INCH };
                 let align = if self.is_paperback() { Align::Justify } else { Align::Left };
@@ -182,6 +193,15 @@ impl Config {
     fn gap(&self, above: Option<BlockKind>, kind: BlockKind) -> f32 {
         let line = self.line_height();
         let Some(above) = above else { return 0.0 };
+        if self.is_prose() {
+            // Only headings bring space. The rest is up to the writer.
+            return line
+                * match (above, kind) {
+                    (_, BlockKind::Chapter) => 1.0,
+                    (BlockKind::Chapter, _) | (_, BlockKind::Section) => 0.5,
+                    _ => 0.0,
+                };
+        }
         match kind {
             BlockKind::Parenthetical | BlockKind::Dialogue => {
                 if above == BlockKind::Character || above.is_speech() { 0.0 } else { line }
@@ -674,7 +694,11 @@ impl<'a> Paginator<'a> {
             BlockKind::Character | BlockKind::Parenthetical => {
                 self.kind(i + 1).is_some_and(BlockKind::is_speech)
             }
-            kind => kind.is_heading(),
+            // Nor may a heading be left alone with an empty line.
+            kind => {
+                kind.is_heading()
+                    || (depth > 0 && self.config.is_prose() && self.doc.blocks[i].is_blank())
+            }
         };
         if keeps_with_next {
             if depth < 6 && i + 1 < self.blocks.len() {
@@ -718,7 +742,11 @@ impl<'a> Paginator<'a> {
         if !kind.is_speech() {
             self.cue = (kind == BlockKind::Character).then_some(i);
         }
-        if kind == BlockKind::Chapter {
+        if kind == BlockKind::Chapter && self.config.is_prose() && self.config.title_pages {
+            if !self.fresh {
+                self.new_page();
+            }
+        } else if kind == BlockKind::Chapter && !self.config.is_prose() {
             // Chapters open on a new page, part of the way down.
             if !self.fresh {
                 self.new_page();
@@ -777,6 +805,7 @@ impl<'a> Paginator<'a> {
         let font = &self.config.font;
         let size = self.config.text_size();
         let right = g.width - g.right;
+        let total = self.pages.len();
         for (i, page) in self.pages.iter_mut().enumerate() {
             let number = i + 1;
             let opens_chapter = self
@@ -793,7 +822,10 @@ impl<'a> Paginator<'a> {
                     add(text, x, 0.5 * INCH + size);
                 }
                 Medium::Screenplay => {}
-                Medium::Novel if self.config.is_paperback() => {
+                Medium::Prose if total == 1 => {}
+                Medium::Novel | Medium::Prose
+                    if self.config.is_paperback() || self.config.is_prose() =>
+                {
                     let text = number.to_string();
                     let x = (g.width - font.width(&text, Style::PLAIN, size)) / 2.0;
                     add(text, x, g.height - g.bottom / 2.0);
@@ -809,7 +841,7 @@ impl<'a> Paginator<'a> {
                     let x = right - font.width(&text, Style::PLAIN, size);
                     add(text, x, 0.5 * INCH + size * 0.5);
                 }
-                Medium::Novel => {}
+                Medium::Novel | Medium::Prose => {}
             }
         }
     }
@@ -832,6 +864,7 @@ mod tests {
             font: Arc::new(FontSet::default_for(medium)),
             font_size: 12.0,
             spacing: 2.0,
+            title_pages: true,
             title: "Stoep".into(),
             author: "Thandi Mokoena".into(),
         }
@@ -843,6 +876,39 @@ mod tests {
 
     fn lines(layout: &Layout, block: usize) -> usize {
         layout.blocks[block].lines.len()
+    }
+
+    #[test]
+    fn prose_stays_as_it_was_typed() {
+        let mut c = config(Medium::Prose);
+        let poem = |text| Block::new(Paragraph, text);
+        let blocks = vec![
+            Block::new(Chapter, "Rain"),
+            poem("one"),
+            poem(""),
+            poem("two"),
+            Block::new(Centred, "mid"),
+            Block::new(RightAligned, "end"),
+            Block::new(Chapter, "Sun"),
+        ];
+        let layout = lay(blocks.clone(), &c);
+        let line = c.line_height();
+        let top = |block: usize| layout.caret(Pos::new(block, 0)).top;
+        let x = |block: usize| layout.caret(Pos::new(block, 0)).x;
+        // A title sits at the top, and lines follow without spaces or indents.
+        assert_eq!(top(0), layout.geometry.top);
+        assert!((top(3) - top(1) - 2.0 * line).abs() < 0.01);
+        assert_eq!((x(1), x(3)), (layout.geometry.left, layout.geometry.left));
+        let end = layout.caret(Pos::new(4, 3)).x;
+        assert!((x(4) + end - layout.geometry.width).abs() < 0.01, "in the middle");
+        let end = layout.caret(Pos::new(5, 3)).x;
+        assert!((end - layout.geometry.width + layout.geometry.right).abs() < 0.01);
+        assert_eq!(layout.pages.len(), 2);
+        assert_eq!(layout.pages[0].extras[0].text, "1");
+        c.title_pages = false;
+        let layout = lay(blocks, &c);
+        assert_eq!(layout.pages.len(), 1);
+        assert!(layout.pages[0].extras.is_empty(), "one page needs no number");
     }
 
     #[test]
@@ -968,8 +1034,9 @@ mod tests {
             (seed % n as u64) as usize
         };
         for round in 0..60 {
-            let medium = [Medium::Novel, Medium::Screenplay][round % 2];
+            let medium = [Medium::Novel, Medium::Screenplay, Medium::Prose][round % 3];
             let mut c = config(medium);
+            c.title_pages = round % 5 < 3;
             c.paper = [Paper::A4, Paper::Letter][round / 2 % 2];
             c.format = [BookFormat::Manuscript, BookFormat::Paperback][round / 4 % 2];
             let blocks: Vec<Block> = (0..80)

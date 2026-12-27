@@ -78,11 +78,15 @@ pub struct Editor {
 /// where to where in the text that was cut.
 pub type CutMarks = Vec<(u32, usize, usize)>;
 
+/// What Tab puts at the start of a line of prose. Spaces this wide are kept by
+/// every format, while ordinary ones may be closed up.
+const INDENT: &str = "\u{2003}\u{2003}";
+
 const UNDO_LIMIT: usize = 2000;
 
 impl Editor {
     pub fn new(doc: Document) -> Self {
-        let smart_punctuation = doc.medium == Medium::Novel;
+        let smart_punctuation = doc.medium != Medium::Screenplay;
         Self {
             doc,
             sel: Selection::default(),
@@ -237,6 +241,7 @@ impl Editor {
     }
 
     pub fn selected_text(&self) -> String {
+        // In prose, an empty line is a block of its own.
         let gap = if self.medium() == Medium::Novel { "\n\n" } else { "\n" };
         self.selected().iter().map(Block::display_text).collect::<Vec<_>>().join(gap)
     }
@@ -625,7 +630,8 @@ impl Editor {
 
     /// Inserts a line break without starting a new paragraph.
     pub fn soft_break(&mut self) {
-        if self.kind() == BlockKind::SceneBreak {
+        let new_line = self.medium() == Medium::Prose && !self.kind().is_heading();
+        if new_line || self.kind() == BlockKind::SceneBreak {
             return self.enter();
         }
         let style = self.typing_style();
@@ -642,12 +648,19 @@ impl Editor {
         let kind = block.kind;
         use BlockKind::*;
 
+        let prose = self.medium() == Medium::Prose;
+        if prose && block.is_empty() && matches!(kind, Paragraph | Centred | RightAligned) {
+            // An empty line is only that, as many times as the writer likes.
+            return self.split_into(kind);
+        }
         if block.is_empty() {
             match kind {
                 // Nothing to end; an empty line means "back to description".
                 Action | Scene => return,
                 Character | Parenthetical | Dialogue | Transition => return self.set_kind(Action),
-                Section | Quote | Chapter => return self.set_kind(Paragraph),
+                Section | Quote | Chapter | Centred | RightAligned => {
+                    return self.set_kind(Paragraph);
+                }
                 // A blank line between paragraphs is a scene break.
                 Paragraph => {
                     let after_text = pos.block > 0
@@ -661,14 +674,17 @@ impl Editor {
                 SceneBreak => {}
             }
         }
-        if kind == Paragraph && matches!(block.text().trim(), "***" | "* * *" | "#") {
+        let text = block.text();
+        let text = text.trim();
+        if kind == Paragraph && (matches!(text, "***" | "* * *") || text == "#" && !prose) {
             let new = vec![Block::new(SceneBreak, ""), Block::new(Paragraph, "")];
             return self.replace(pos.block, pos.block + 1, new, Pos::new(pos.block + 1, 0));
         }
 
         // At the very start, push the block down instead of splitting it.
         if pos.offset == 0 && !block.is_empty() {
-            let new = vec![Block::new(kind, ""), block.clone()];
+            let above = if prose && kind.is_heading() { Paragraph } else { kind };
+            let new = vec![Block::new(above, ""), block.clone()];
             return self.replace(pos.block, pos.block + 1, new, Pos::new(pos.block + 1, 0));
         }
 
@@ -681,7 +697,7 @@ impl Editor {
             Dialogue => Action,
             Transition => Scene,
             Chapter | Section | Paragraph | SceneBreak => Paragraph,
-            Quote => Quote,
+            Quote | Centred | RightAligned => kind,
         };
         self.split_into(next);
     }
@@ -695,12 +711,14 @@ impl Editor {
         self.replace(pos.block, pos.block + 1, vec![first, rest], Pos::new(pos.block + 1, 0));
     }
 
-    /// Tab moves between screenplay elements. Books indent themselves, so
-    /// there it does nothing.
+    /// Tab moves between screenplay elements, and indents lines in prose.
+    /// Books indent themselves, so there it does nothing.
     pub fn tab(&mut self, back: bool) {
         use BlockKind::*;
-        if self.medium() != Medium::Screenplay {
-            return;
+        match self.medium() {
+            Medium::Screenplay => {}
+            Medium::Novel => return,
+            Medium::Prose => return self.indent(back),
         }
         let pos = self.sel.head;
         let block = self.current();
@@ -727,6 +745,39 @@ impl Editor {
             self.break_undo_group();
             self.split_into(next);
         }
+    }
+
+    fn indent(&mut self, back: bool) {
+        let wide = INDENT.chars().count();
+        if !back && self.sel.is_empty() {
+            if self.kind() != BlockKind::SceneBreak {
+                let style = self.typing_style();
+                let indent = INDENT.chars().map(|c| Ch { c, style }).collect();
+                self.insert_blocks(vec![Block::styled(self.kind(), indent)]);
+            }
+            return;
+        }
+        let (a, b) = self.sel.range();
+        let mut sel = self.sel;
+        let mut new = self.doc.blocks[a.block..=b.block].to_vec();
+        for (i, block) in new.iter_mut().enumerate() {
+            let ends =
+                [&mut sel.anchor, &mut sel.head].into_iter().filter(|p| p.block == a.block + i);
+            if back {
+                let spaces = block.chars().iter().take(wide);
+                let n = spaces.take_while(|ch| ch.c.is_whitespace()).count();
+                if n > 0 {
+                    block.chars_mut().drain(..n);
+                    ends.for_each(|p| p.offset = p.offset.saturating_sub(n));
+                }
+            } else if !block.is_blank() {
+                block.chars_mut().splice(0..0, plain(INDENT));
+                // From the start of a line, its new indent is selected too.
+                ends.filter(|p| p.offset > 0).for_each(|p| p.offset += wide);
+            }
+        }
+        self.break_undo_group();
+        self.replace_as(a.block, b.block + 1, new, sel, false);
     }
 
     // ---- Deleting --------------------------------------------------------
@@ -761,7 +812,13 @@ impl Editor {
         let block = self.current();
         if pos.offset == 0 {
             // First undo special formatting, then join with the line above.
-            let special = self.medium() == Medium::Novel && block.kind != BlockKind::Paragraph;
+            let above = pos.block.checked_sub(1).map(|i| self.doc.blocks[i].kind);
+            let special = match block.kind {
+                BlockKind::Paragraph => false,
+                // One line of several that belong together.
+                BlockKind::Centred | BlockKind::RightAligned => above != Some(block.kind),
+                _ => self.medium() != Medium::Screenplay,
+            };
             if special {
                 return self.set_kind(BlockKind::Paragraph);
             }
@@ -771,7 +828,15 @@ impl Editor {
                 return self.replace(above, pos.block, Vec::new(), Pos::new(above, 0));
             }
         }
-        let from = self.left(pos, word);
+        let indent = INDENT.chars().count();
+        let indented = self.medium() == Medium::Prose
+            && pos.offset >= indent
+            && to_text(&block.chars()[pos.offset - indent..pos.offset]) == INDENT;
+        let from = if indented && !word {
+            Pos::new(pos.block, pos.offset - indent)
+        } else {
+            self.left(pos, word)
+        };
         if from != pos {
             self.erase(from, pos);
         }
@@ -886,7 +951,8 @@ impl Editor {
 
     /// Pastes plain text, working out what each paragraph is.
     pub fn paste(&mut self, text: &str) {
-        let text = text.replace("\r\n", "\n").replace('\r', "\n").replace('\t', " ");
+        let tab = if self.medium() == Medium::Prose { INDENT } else { " " };
+        let text = text.replace("\r\n", "\n").replace('\r', "\n").replace('\t', tab);
         if self.kind() == BlockKind::SceneBreak {
             self.enter();
         }
@@ -905,6 +971,18 @@ impl Editor {
                     .map(|p| match p.as_str() {
                         "***" | "* * *" | "#" => Block::new(BlockKind::SceneBreak, ""),
                         p => Block::new(BlockKind::Paragraph, p),
+                    })
+                    .collect()
+            }
+            // Every line as it is, in the shape of the line it goes into.
+            Medium::Prose => {
+                let kind =
+                    if self.kind().is_heading() { BlockKind::Paragraph } else { self.kind() };
+                let text = text.strip_suffix('\n').unwrap_or(&text);
+                text.split('\n')
+                    .map(|line| match line.trim() {
+                        "***" | "* * *" => Block::new(BlockKind::SceneBreak, ""),
+                        _ => Block::new(kind, line.trim_end()),
                     })
                     .collect()
             }
@@ -928,8 +1006,15 @@ impl Editor {
     pub fn add_section(&mut self, title: &str) {
         let kind = match self.medium() {
             Medium::Screenplay => BlockKind::Scene,
-            Medium::Novel => BlockKind::Chapter,
+            Medium::Novel | Medium::Prose => BlockKind::Chapter,
         };
+        if self.medium() == Medium::Prose && self.doc.blocks.iter().all(Block::is_blank) {
+            // The first title belongs at the very top.
+            self.break_undo_group();
+            let caret = Pos::new(0, title.chars().count());
+            let new = vec![Block::new(kind, title)];
+            return self.replace(0, self.doc.blocks.len(), new, caret);
+        }
         let here = self.sel.head.block;
         let at = self.doc.blocks[here + 1..]
             .iter()
@@ -938,6 +1023,7 @@ impl Editor {
         self.break_undo_group();
         let mut new = vec![Block::new(kind, title)];
         let mut caret = Pos::new(at, title.chars().count());
+        // Chapters come with a name, so that writing can go on below it.
         if self.medium() == Medium::Novel {
             new.push(Block::new(BlockKind::Paragraph, ""));
             caret = Pos::new(at + 1, 0);
@@ -1540,11 +1626,89 @@ mod tests {
         assert_eq!(ed.doc().blocks[1].kind, SceneBreak);
     }
 
+    fn prose(text: &str) -> Editor {
+        let mut ed = Editor::new(Document::new(Medium::Prose));
+        ed.type_text(text);
+        ed
+    }
+
+    fn texts(ed: &Editor) -> Vec<(BlockKind, String)> {
+        ed.doc().blocks.iter().map(|b| (b.kind, b.text())).collect()
+    }
+
+    #[test]
+    fn prose_keeps_every_line_and_empty_line() {
+        let poem = "Rain\n\n\nagain\n  and more";
+        let mut ed = prose(poem);
+        assert!(ed.doc().blocks.iter().all(|b| b.kind == Paragraph));
+        ed.select_all();
+        assert_eq!(ed.selected_text(), poem);
+        let mut other = prose("");
+        other.paste(poem);
+        assert_eq!(texts(&other), texts(&ed));
+        // Only an explicit break is one.
+        assert_eq!(texts(&prose("a\n***\nb"))[1], (SceneBreak, String::new()));
+        assert_eq!(texts(&prose("#\nb"))[0], (Paragraph, "#".into()));
+        // Shift+Enter is a new line like any other.
+        ed.move_to(ed.end(), false);
+        ed.soft_break();
+        assert_eq!(ed.doc().blocks.len(), 6);
+    }
+
+    #[test]
+    fn prose_lines_keep_their_place_on_the_page() {
+        let mut ed = prose("");
+        ed.set_kind(Centred);
+        ed.type_text("one\n\ntwo");
+        assert!(ed.doc().blocks.iter().all(|b| b.kind == Centred));
+        // At the start of a line, backspace joins it to the one above…
+        ed.move_to(Pos::new(2, 0), false);
+        ed.backspace(false);
+        assert_eq!(texts(&ed), [(Centred, "one".into()), (Centred, "two".into())]);
+        // …but at the start of the first, it is ordinary text again.
+        ed.move_to(Pos::new(0, 0), false);
+        ed.backspace(false);
+        assert_eq!(ed.doc().blocks[0].kind, Paragraph);
+    }
+
+    #[test]
+    fn tab_indents_prose() {
+        let mut ed = prose("");
+        ed.tab(false);
+        ed.type_text("in");
+        assert_eq!(ed.doc().blocks[0].text(), format!("{INDENT}in"));
+        ed.move_to(Pos::new(0, 2), false);
+        ed.backspace(false);
+        assert_eq!(ed.doc().blocks[0].text(), "in");
+        ed.move_to(ed.end(), false);
+        ed.type_text("\n\nout");
+        ed.select_all();
+        ed.tab(false);
+        let indented = format!("{INDENT}in\n\n{INDENT}out");
+        assert_eq!(ed.selected_text(), indented);
+        ed.tab(true);
+        assert_eq!(ed.selected_text(), "in\n\nout");
+        ed.undo();
+        ed.select_all();
+        assert_eq!(ed.selected_text(), indented);
+    }
+
+    #[test]
+    fn titles_are_added_to_prose() {
+        let mut ed = prose("");
+        ed.add_section("");
+        ed.type_text("Rain\nfalls");
+        assert_eq!(texts(&ed), [(Chapter, "Rain".into()), (Paragraph, "falls".into())]);
+        ed.add_section("");
+        assert_eq!(ed.kind(), Chapter);
+        assert_eq!(ed.doc().outline().len(), 2);
+    }
+
     /// Random edits must never panic, and undoing them all must lead back to
     /// exactly where we started.
     #[test]
     fn random_editing_is_fully_reversible() {
-        for medium in [Medium::Novel, Medium::Screenplay] {
+        for medium in [Medium::Novel, Medium::Screenplay, Medium::Prose] {
             let mut seed = 0x2545_F491_4F6C_DD1Du64;
             let mut rand = |n: usize| {
                 seed ^= seed << 13;
@@ -1568,7 +1732,7 @@ mod tests {
                         5 => ed.tab(rand(2) == 0),
                         6 => ed.set_kind(medium.kinds()[rand(medium.kinds().len())]),
                         7 => ed.toggle_style(Style(1 << rand(3))),
-                        8 => ed.paste("# x\n\nJO\nhello ’n\n\n* * *"),
+                        8 => ed.paste("# x\n\n\tJO\nhello ’n\n\n* * *"),
                         9 => ed.soft_break(),
                         10 => {
                             let outline = ed.doc().outline();

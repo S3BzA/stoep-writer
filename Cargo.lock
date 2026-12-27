@@ -6384,6 +6384,7 @@ dependencies = [
  "stoep-core",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
+ "winit",
 ]
 
 [[package]]

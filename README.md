@@ -1,6 +1,6 @@
 # Stoep Writer
 
-A quiet place to write novels and screenplays. You write; Stoep Writer sets the page.
+A quiet place to write novels, screenplays, poetry and prose. You write; Stoep Writer sets the page.
 
 A *stoep* is the veranda at the front of a South African house, where people sit and tell stories.
 
@@ -8,7 +8,7 @@ It is a native desktop application written in Rust, with South African English s
 
 ## What it does
 
-- **Real pages for both kinds of work.** Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Books appear as a standard manuscript or as a paperback.
+- **Real pages for every kind of work.** Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Books appear as a standard manuscript or as a paperback. Prose, for poetry and looser pieces, keeps every line and gap just as you type it, wherever on the page you put it.
 - **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, `CUT TO:` moves to the right, and a blank line in a book becomes a scene break. Quotes curl and `--` becomes a dash.
 - **Many projects.** Each has its own card, notes, daily progress and word target.
 - **Outline.** Jump between chapters or scenes, and drag them into a new order.
@@ -16,12 +16,12 @@ It is a native desktop application written in Rust, with South African English s
 - **Comments** on any words, as a to-do list for yourself: search them, jump between them, link them to notes and tick them off. They are never exported.
 - **A plan** for each story: a mind map of ideas joined by lines, where your characters, places and notes can stand too.
 - **Focus mode** hides everything but the page and fades all but the current paragraph.
-- **Guides**: Help on the first screen, a screenplay cheat sheet that stays open while you write, and a Formatting Guide that shows what each book format is for.
+- **Guides**: Help on the first screen, a screenplay cheat sheet that stays open while you write, and a Formatting Guide for books and prose that shows what each format is for.
 - **Zoom** in and out from the bottom corner.
 - **Your name** greets you on the first screen and is the author of new projects, unless you give one another.
-- **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books).
+- **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books and prose).
 - **Fourteen colour schemes**, half light and half dark: quiet ones such as Old paper and Warm black, and shades of green, blue, red and pink. Each has a faint pattern behind the pages to match, such as map contours for dark green, or choose a solid colour.
-- **Any installed font**, with Courier Prime for scripts and EB Garamond for books to start with.
+- **Any installed font**, with Courier Prime for scripts and EB Garamond for books and prose to start with.
 
 ## Running it
 
@@ -38,7 +38,8 @@ To build the same package that people download, which runs on any 64-bit Windows
 | Key | Does |
 | --- | --- |
 | Tab, Enter | Move between screenplay elements |
-| Ctrl+1 to Ctrl+6 | Set what the paragraph is |
+| Tab, Shift+Tab | In prose, indent a line or take that away |
+| Ctrl+1 to Ctrl+7 | Set what the paragraph is |
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline |
 | Shift+Enter | New line within a paragraph |
 | F2 | Plan the story as a mind map |
@@ -61,7 +62,7 @@ Projects are ordinary folders in `Documents/Stoep Writer`, or wherever you choos
 
 ```
 The Long Dry/
-  manuscript.md         the text: Markdown for books, Fountain for scripts
+  manuscript.md         the text: Markdown for books and prose, Fountain for scripts
   project.toml          title page, page format, word target
   plan.toml             the mind map, once there is one
   comments.toml         your comments, once there are any

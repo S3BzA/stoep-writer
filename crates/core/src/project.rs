@@ -49,6 +49,13 @@ pub struct Meta {
     pub paper: Paper,
     #[serde(default)]
     pub format: BookFormat,
+    /// For prose: whether each title starts a new page.
+    #[serde(default = "yes")]
+    pub title_pages: bool,
+    /// For prose: whether there is a page with the title and the author in
+    /// front of an export.
+    #[serde(default = "yes")]
+    pub front_page: bool,
     /// Target length of the whole work, in words. Zero means none.
     #[serde(default)]
     pub target: usize,
@@ -62,6 +69,10 @@ pub struct Meta {
     pub dictionary: Vec<String>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 impl Meta {
     pub fn new(title: &str, author: &str, medium: Medium) -> Self {
         Self {
@@ -72,6 +83,8 @@ impl Meta {
             contact: String::new(),
             paper: Paper::default(),
             format: BookFormat::default(),
+            title_pages: true,
+            front_page: true,
             target: 0,
             words: 0,
             pages: 0,
@@ -86,7 +99,7 @@ impl Meta {
     fn manuscript(&self) -> &'static str {
         match self.medium {
             Medium::Screenplay => "manuscript.fountain",
-            Medium::Novel => "manuscript.md",
+            Medium::Novel | Medium::Prose => "manuscript.md",
         }
     }
 }
@@ -345,6 +358,7 @@ impl Project {
             (None, medium) => Document::new(medium),
             (Some(text), Medium::Screenplay) => fountain::read(text),
             (Some(text), Medium::Novel) => markdown::read(text),
+            (Some(text), Medium::Prose) => markdown::read_prose(text),
         };
         let notes = read_notes(dir);
         let mut plan: Plan = read_beside(dir, PLAN)?;
@@ -379,7 +393,7 @@ impl Project {
                 };
                 fountain::write(doc, &title)
             }
-            Medium::Novel => markdown::write(doc),
+            Medium::Novel | Medium::Prose => markdown::write(doc),
         };
         if self.on_disk.as_ref() == Some(&text) {
             return Ok(Saved::Unchanged);
@@ -558,7 +572,7 @@ mod tests {
     fn projects_are_kept_apart_and_reopen_as_they_were() {
         let (_dir, library) = library();
         assert!(library.list().is_empty());
-        for medium in [Medium::Novel, Medium::Screenplay] {
+        for medium in [Medium::Novel, Medium::Screenplay, Medium::Prose] {
             let mut project = library.create(Meta::new("Stoep: a story", "T M", medium)).unwrap();
             let mut ed = Editor::new(Document::new(medium));
             ed.move_to(ed.end(), false);
@@ -574,10 +588,10 @@ mod tests {
             assert_eq!(again.notes, project.notes);
         }
         let list = library.list();
-        assert_eq!(list.len(), 2);
+        assert_eq!(list.len(), 3);
         assert_ne!(list[0].dir, list[1].dir);
         library.duplicate(&list[0]).unwrap();
-        assert_eq!(library.list().len(), 3);
+        assert_eq!(library.list().len(), 4);
     }
 
     #[test]

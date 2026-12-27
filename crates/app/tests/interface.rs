@@ -93,6 +93,11 @@ impl Rig {
         }
     }
 
+    #[track_caller]
+    fn lacks(&self, label: &str) {
+        assert!(!self.has(label), "{label}");
+    }
+
     fn folder(&self, title: &str) -> PathBuf {
         self.home.path().join("Projects").join(title)
     }
@@ -945,7 +950,7 @@ fn notes_keep_what_is_written_in_them() {
     rig.key(Modifiers::NONE, Key::Tab);
     rig.write("Keeps the farm. Never says what she means.");
     rig.shot("40-notes");
-    assert!(!rig.has("Close"));
+    assert!(rig.screen.query_by_label("Close").is_none());
     rig.click("Save");
     assert!(!rig.has("Delete") && rig.has("Thandi Mokoena"));
     rig.shot("41-note-saved");
@@ -1028,4 +1033,170 @@ fn a_small_window_still_works() {
     rig.click("Plan");
     rig.shot("75-small-plan");
     rig.click("Back to writing");
+}
+
+#[test]
+fn prose_keeps_the_shape_of_a_poem() {
+    let mut rig = Rig::new();
+    rig.click("Start writing");
+    rig.click("Prose");
+    rig.write("Small Weather");
+    assert!(rig.has("Each title starts") && rig.has("Paper"));
+    rig.lacks("Page style");
+    rig.shot("prose-new");
+    rig.click("Create");
+    rig.lacks("Don’t show again");
+    assert!(rig.has("Titles appear here."));
+
+    rig.click("+  Title");
+    rig.write("Highveld, January\nAll afternoon the clouds\npractise being mountains.\n\n");
+    rig.key(Modifiers::NONE, Key::Tab);
+    rig.write("Then rain,\nand the road is gone.\n\n");
+    rig.key(CTRL, Key::Num4);
+    rig.write("small\nthen wider\nthan the whole sky\n");
+    rig.key(CTRL, Key::Num5);
+    rig.write("Calvinia, \"1987\"");
+    assert!(rig.has("Right-aligned"));
+    rig.shot("prose");
+    let poem = "# Highveld, January\nAll afternoon the clouds  \npractise being mountains.\n\n\
+                \u{2003}\u{2003}Then rain,  \nand the road is gone.\n\n\
+                <p align=\"center\">small</p>\n<p align=\"center\">then wider</p>\n\
+                <p align=\"center\">than the whole sky</p>\n\
+                <p align=\"right\">Calvinia, “1987”</p>\n";
+    assert_eq!(rig.manuscript("Small Weather"), poem);
+
+    // The second title is on a page of its own, until the writer says not to.
+    rig.click("+  Title");
+    rig.write("Frost");
+    assert!(rig.has("Page 2 of 2"));
+    rig.click("Small Weather");
+    rig.click("On the same page");
+    rig.shot("prose-details");
+    rig.click("Done");
+    assert!(rig.has("Page 1 of 1"));
+
+    // It is all still there the next time.
+    let mut rig = rig.restart();
+    rig.shot("prose-library");
+    rig.click("Small Weather");
+    assert!(rig.has("Page 1 of 1"));
+    assert_eq!(rig.manuscript("Small Weather"), format!("{poem}# Frost\n"));
+}
+
+#[test]
+fn prose_has_its_own_guide_and_looks() {
+    let mut rig = Rig::new();
+    rig.start("Prose", "Guide");
+    rig.key(Modifiers::NONE, Key::F1);
+    for n in 1..=8 {
+        assert!(rig.has(&format!("{n} of 8")));
+        rig.shot(&format!("prose-guide-{n}"));
+        rig.key(Modifiers::NONE, Key::ArrowRight);
+    }
+    rig.click("Done");
+    rig.lacks("8 of 8");
+    rig.key(CTRL, Key::Comma);
+    assert!(rig.has("Prose line spacing"));
+    rig.lacks("Manuscript line spacing");
+    rig.shot("prose-preferences");
+}
+
+/// What the application asks of its window while `act` takes effect.
+#[cfg(windows)]
+fn asked(rig: &mut Rig, act: impl FnOnce(&mut Rig)) -> Vec<egui::ViewportCommand> {
+    act(rig);
+    let mut all = Vec::new();
+    for _ in 0..5 {
+        rig.screen.step();
+        let views = &rig.screen.output().viewport_output;
+        all.extend(views.values().flat_map(|view| view.commands.iter().cloned()));
+    }
+    all
+}
+
+#[cfg(windows)]
+#[test]
+fn the_window_is_moved_and_closed_from_its_own_bar() {
+    use egui::ViewportCommand::{BeginResize, Close, Maximized, Minimized, StartDrag};
+    let press = |rig: &mut Rig, at, pressed| {
+        let modifiers = Modifiers::NONE;
+        let button = PointerButton::Primary;
+        rig.screen.event(Event::PointerMoved(at));
+        rig.screen.event(Event::PointerButton { pos: at, button, pressed, modifiers });
+    };
+    let click = |name: &'static str| move |rig: &mut Rig| rig.screen.get_by_label(name).click();
+    let mut rig = Rig::new();
+    // On the first screen, in a project, and with a dialog open.
+    for place in ["library", "project", "dialog"] {
+        match place {
+            "project" => rig.start("Book", "Moving"),
+            "dialog" => rig.key(CTRL, Key::E),
+            _ => {}
+        }
+        rig.shot(&format!("frame-{place}"));
+        assert_eq!(asked(&mut rig, click("Minimise")), [Minimized(true)], "{place}");
+        assert_eq!(asked(&mut rig, click("Maximise")), [Maximized(true)], "{place}");
+        assert_eq!(asked(&mut rig, click("Close window")), [Close], "{place}");
+        let drag = asked(&mut rig, |rig| {
+            press(rig, pos2(420.0, 20.0), true);
+            rig.screen.step();
+            rig.screen.event(Event::PointerMoved(pos2(450.0, 60.0)));
+        });
+        assert_eq!(drag, [StartDrag], "{place}");
+        press(&mut rig, pos2(450.0, 60.0), false);
+        rig.settle();
+        let resize = asked(&mut rig, |rig| {
+            rig.screen.event(Event::PointerMoved(pos2(1239.0, 500.0)));
+            rig.screen.step();
+            press(rig, pos2(1239.0, 500.0), true);
+        });
+        assert!(matches!(resize[..], [BeginResize(_)]), "{place}: {resize:?}");
+        press(&mut rig, pos2(1239.0, 500.0), false);
+        rig.settle();
+    }
+    rig.key(Modifiers::NONE, Key::Escape);
+    // Two clicks fill the screen. Focus mode has no bar.
+    // A step of the test takes longer than two real clicks may.
+    rig.screen.ctx.options_mut(|o| o.input_options.max_double_click_delay = 5.0);
+    let twice = asked(&mut rig, |rig| {
+        for pressed in [true, false, true, false] {
+            rig.screen.step();
+            press(rig, pos2(420.0, 20.0), pressed);
+        }
+    });
+    assert_eq!(twice, [Maximized(true)]);
+    rig.key(Modifiers::NONE, Key::F11);
+    rig.lacks("Minimise");
+}
+
+#[cfg(windows)]
+#[test]
+fn every_edge_and_corner_resizes_the_window() {
+    use egui::viewport::ResizeDirection::*;
+    let mut rig = Rig::new();
+    for (x, y, way) in [
+        (600.0, 1.0, North),
+        (600.0, 859.0, South),
+        (1.0, 400.0, West),
+        (1239.0, 400.0, East),
+        (1.0, 1.0, NorthWest),
+        (1239.0, 1.0, NorthEast),
+        (1.0, 858.0, SouthWest),
+        (1238.0, 858.0, SouthEast),
+    ] {
+        let button = |pressed| Event::PointerButton {
+            pos: pos2(x, y),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let asked = asked(&mut rig, |rig| {
+            rig.screen.event(Event::PointerMoved(pos2(x, y)));
+            rig.screen.step();
+            rig.screen.event(button(true));
+        });
+        assert_eq!(asked, [egui::ViewportCommand::BeginResize(way)]);
+        rig.screen.event(button(false));
+        rig.settle();
+    }
 }

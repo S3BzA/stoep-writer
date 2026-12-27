@@ -1,9 +1,12 @@
-//! Books as Markdown.
+//! Books and prose as Markdown.
 
 use crate::markup::{self, Flavour};
 use crate::model::{Block, BlockKind, Document, Medium};
 
 pub fn write(doc: &Document) -> String {
+    if doc.medium == Medium::Prose {
+        return write_lines(&doc.blocks);
+    }
     let mut out = String::new();
     for block in &doc.blocks {
         let text = markup::write(block.chars(), Flavour::Markdown);
@@ -27,6 +30,78 @@ pub fn write(doc: &Document) -> String {
         out.push('\n');
     }
     out
+}
+
+const CENTRED: &str = "<p align=\"center\">";
+const RIGHT: &str = "<p align=\"right\">";
+const END: &str = "</p>";
+
+/// Prose, where each line of the file is a line on the page, and an empty line
+/// is an empty line.
+fn write_lines(blocks: &[Block]) -> String {
+    let mut out = String::new();
+    for (i, block) in blocks.iter().enumerate() {
+        let text = markup::write(block.chars(), Flavour::Markdown).replace("\\\n", "\n");
+        let text = if block.is_blank() { "" } else { text.trim_end() };
+        for (n, line) in text.split('\n').enumerate() {
+            let line = line.trim_end();
+            let piece = match block.kind {
+                BlockKind::SceneBreak => "* * *".to_owned(),
+                // A title is always one line.
+                BlockKind::Chapter | BlockKind::Section if n > 0 => {
+                    out.pop();
+                    format!(" {}", line.trim_start())
+                }
+                BlockKind::Chapter => format!("# {}", line.trim_start()).trim_end().to_owned(),
+                BlockKind::Section => format!("## {}", line.trim_start()).trim_end().to_owned(),
+                BlockKind::Quote => format!("> {line}").trim_end().to_owned(),
+                BlockKind::Centred => format!("{CENTRED}{line}{END}"),
+                BlockKind::RightAligned => format!("{RIGHT}{line}{END}"),
+                _ => {
+                    let start = line.len() - line.trim_start().len();
+                    let more = !line.is_empty()
+                        && (text.split('\n').nth(n + 1).is_some_and(|l| !l.trim().is_empty())
+                            || blocks
+                                .get(i + 1)
+                                .is_some_and(|b| b.kind == BlockKind::Paragraph && !b.is_blank()));
+                    // Without the two spaces, other programs would run the
+                    // lines together.
+                    let end = if more { "  " } else { "" };
+                    format!("{}{}{end}", &line[..start], escape_start(&line[start..]))
+                }
+            };
+            out.push_str(&piece);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+pub fn read_prose(text: &str) -> Document {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let text = text.strip_suffix('\n').unwrap_or(&text);
+    let blocks = text.split('\n').map(|line| {
+        let line = line.trim_end();
+        let block = |kind, text: &str| Block::styled(kind, markup::parse(text, Flavour::Markdown));
+        if is_break(line) {
+            return Block::new(BlockKind::SceneBreak, "");
+        }
+        if let Some((kind, title)) = heading(line) {
+            return block(kind, title);
+        }
+        for (start, kind) in [(CENTRED, BlockKind::Centred), (RIGHT, BlockKind::RightAligned)] {
+            if let Some(text) = line.strip_prefix(start).and_then(|l| l.strip_suffix(END)) {
+                return block(kind, text);
+            }
+        }
+        if let Some(text) = line.strip_prefix('>') {
+            return block(BlockKind::Quote, text.strip_prefix(' ').unwrap_or(text));
+        }
+        // A backslash is the other way to end a line.
+        let slashes = line.bytes().rev().take_while(|b| *b == b'\\').count();
+        block(BlockKind::Paragraph, &line[..line.len() - slashes % 2])
+    });
+    Document::from_blocks(Medium::Prose, blocks.collect())
 }
 
 /// Stops a paragraph from being taken for a heading, quote or list.
@@ -130,6 +205,49 @@ mod tests {
                 assert_eq!(back, doc, "{text}");
             }
         }
+    }
+
+    #[test]
+    fn random_prose_survives_a_round_trip() {
+        let mut seed = 7;
+        for round in 0..3000 {
+            let blocks: Vec<Block> = (0..1 + round % 9)
+                .map(|i| {
+                    let kinds = Medium::Prose.kinds();
+                    let kind = kinds[(seed as usize / 97 + i) % kinds.len()];
+                    let mut chars = noise(&mut seed, (round * 5 + i) % 11);
+                    if kind == BlockKind::SceneBreak {
+                        chars.clear();
+                    } else if !kind.is_heading() && !chars.is_empty() && i % 3 == 0 {
+                        // Lines may start anywhere.
+                        let space = if i % 2 == 0 { "   " } else { "\u{2003}\u{2003}" };
+                        chars.splice(0..0, crate::model::plain(space));
+                    }
+                    Block::styled(kind, chars)
+                })
+                .collect();
+            let doc = Document::from_blocks(Medium::Prose, blocks);
+            let text = write(&doc);
+            assert_eq!(read_prose(&text), doc, "{text}");
+        }
+    }
+
+    #[test]
+    fn prose_is_plain_to_read() {
+        let kinds = [BlockKind::Chapter, BlockKind::Paragraph, BlockKind::Paragraph];
+        let mut blocks: Vec<Block> = kinds
+            .iter()
+            .zip(["Rain", "It falls", "all day"])
+            .map(|(k, t)| Block::new(*k, t))
+            .collect();
+        blocks.push(Block::new(BlockKind::Paragraph, ""));
+        blocks.push(Block::new(BlockKind::Centred, "and stops."));
+        let text = "# Rain\nIt falls  \nall day\n\n<p align=\"center\">and stops.</p>\n";
+        let doc = Document::from_blocks(Medium::Prose, blocks);
+        assert_eq!(write(&doc), text);
+        // However another program ended the lines.
+        assert_eq!(read_prose(&text.replace("  \n", "\\\r\n")), doc);
+        assert_eq!(read_prose(""), Document::new(Medium::Prose));
     }
 
     #[test]

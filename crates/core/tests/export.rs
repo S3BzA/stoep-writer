@@ -54,6 +54,17 @@ fn novel() -> (Document, Config, Meta) {
     (markdown::read(&text), config(Medium::Novel, FontSet::book(), &meta), meta)
 }
 
+fn prose() -> (Document, Config, Meta) {
+    let text = "# Rain & dust\nIt falls  \n  on the *stoep*\n\n\n\u{2003}\u{2003}and stops < here  \n\
+                again\n* * *\n<p align=\"center\">in the middle</p>\n<p align=\"right\">T.M.</p>\n\
+                > so she said\n\n## Later\nAll day long.\n# Sun\n**Bright**\n";
+    let mut meta = Meta::new("Small Weather", "Thandi Mokoena", Medium::Prose);
+    meta.contact = "12 Long Street\nCape Town".into();
+    let mut config = config(Medium::Prose, FontSet::book(), &meta);
+    config.spacing = 1.5;
+    (markdown::read_prose(text), config, meta)
+}
+
 fn config(medium: Medium, font: FontSet, meta: &Meta) -> Config {
     Config {
         medium,
@@ -62,6 +73,7 @@ fn config(medium: Medium, font: FontSet, meta: &Meta) -> Config {
         font: Arc::new(font),
         font_size: 12.0,
         spacing: if medium == Medium::Novel { 2.0 } else { 1.0 },
+        title_pages: meta.title_pages,
         title: meta.title.clone(),
         author: meta.author.clone(),
     }
@@ -97,7 +109,9 @@ fn text_of(name: &str, xml: &str) -> String {
 
 #[test]
 fn pdf() {
-    for (name, (doc, config, meta)) in [("script.pdf", script()), ("novel.pdf", novel())] {
+    for (name, (doc, config, meta)) in
+        [("script.pdf", script()), ("novel.pdf", novel()), ("prose.pdf", prose())]
+    {
         let bytes = export(Format::Pdf, &doc, &config, &meta).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.len() < 400_000, "fonts are subset: {} bytes", bytes.len());
@@ -112,7 +126,9 @@ fn pdf() {
 
 #[test]
 fn word() {
-    for (name, (doc, config, meta)) in [("script.docx", script()), ("novel.docx", novel())] {
+    for (name, (doc, config, meta)) in
+        [("script.docx", script()), ("novel.docx", novel()), ("prose.docx", prose())]
+    {
         let bytes = export(Format::Docx, &doc, &config, &meta).unwrap();
         save(name, &bytes);
         let (_, files) = unzip(&bytes);
@@ -128,6 +144,41 @@ fn word() {
             assert!(text.contains(&piece), "{piece}");
         }
     }
+}
+
+#[test]
+fn prose_keeps_its_lines() {
+    let (doc, mut config, mut meta) = prose();
+    let (_, files) = unzip(&export(Format::Docx, &doc, &config, &meta).unwrap());
+    let word = &files["word/document.xml"];
+    let story = word.split("</w:sectPr></w:pPr></w:p>").nth(1).unwrap();
+    assert_eq!(story.matches("<w:p>").count(), doc.blocks.len(), "a paragraph for each line");
+    assert!(story.contains("  on the ") && story.contains("\u{2003}\u{2003}and stops"));
+    assert!(files.contains_key("word/footer1.xml") && !files.contains_key("word/header1.xml"));
+
+    let bytes = export(Format::Epub, &doc, &config, &meta).unwrap();
+    save("prose.epub", &bytes);
+    let (_, files) = unzip(&bytes);
+    let rain = &files["OEBPS/chapter-001.xhtml"];
+    text_of("rain", rain);
+    assert!(rain.contains("<p class=\"line\">\u{a0}\u{a0}on the <i>stoep</i></p>"), "{rain}");
+    assert_eq!(rain.matches("<p class=\"line\">\u{a0}</p>").count(), 3);
+    assert!(rain.contains("<p class=\"line centre\">in the middle</p>"));
+
+    // Without a title page, and with everything on one page.
+    let pages = |bytes: Vec<u8>| {
+        String::from_utf8_lossy(&bytes).matches("/Type /Page\n").count()
+            + String::from_utf8_lossy(&bytes).matches("/Type/Page/").count()
+    };
+    let with = pages(export(Format::Pdf, &doc, &config, &meta).unwrap());
+    (meta.front_page, meta.title_pages, config.title_pages) = (false, false, false);
+    let bytes = export(Format::Pdf, &doc, &config, &meta).unwrap();
+    save("prose-plain.pdf", &bytes);
+    assert_eq!((with, pages(bytes)), (3, 1));
+    let bytes = export(Format::Docx, &doc, &config, &meta).unwrap();
+    save("prose-plain.docx", &bytes);
+    let (_, files) = unzip(&bytes);
+    assert!(!files["word/document.xml"].contains("Small Weather"));
 }
 
 #[test]
@@ -186,7 +237,7 @@ fn epub() {
 
 #[test]
 fn empty_projects_export_too() {
-    for medium in [Medium::Screenplay, Medium::Novel] {
+    for medium in [Medium::Screenplay, Medium::Novel, Medium::Prose] {
         let meta = Meta::new("", "", medium);
         let font = FontSet::default_for(medium);
         let config = config(medium, font, &meta);

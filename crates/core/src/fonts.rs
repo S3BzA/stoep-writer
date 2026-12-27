@@ -67,7 +67,7 @@ impl FontSet {
     pub fn default_for(medium: Medium) -> Self {
         match medium {
             Medium::Screenplay => Self::script(),
-            Medium::Novel => Self::book(),
+            Medium::Novel | Medium::Prose => Self::book(),
         }
     }
 

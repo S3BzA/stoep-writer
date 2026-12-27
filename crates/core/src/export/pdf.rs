@@ -15,6 +15,7 @@ use krilla::surface::Surface;
 use krilla::text::{Font, TextDirection};
 
 use super::docx::rounded;
+use super::has_front;
 use crate::editor::Pos;
 use crate::fonts::FontSet;
 use crate::layout::{Config, Engine, Geometry, Layout};
@@ -77,12 +78,15 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
     let settings = || PageSettings::from_wh(g.width, g.height).context("the page has no size");
 
     let mut pdf = Pdf::new();
-    let mut page = pdf.start_page_with(settings()?);
-    let mut surface = page.surface();
-    surface.set_fill(ink());
-    title_page(&mut surface, &fonts, doc, config, meta, &g);
-    surface.finish();
-    page.finish();
+    let front = usize::from(has_front(doc, meta));
+    if front > 0 {
+        let mut page = pdf.start_page_with(settings()?);
+        let mut surface = page.surface();
+        surface.set_fill(ink());
+        title_page(&mut surface, &fonts, doc, config, meta, &g);
+        surface.finish();
+        page.finish();
+    }
 
     for number in 0..layout.pages.len() {
         let mut page = pdf.start_page_with(settings()?);
@@ -96,7 +100,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
     let mut outline = Outline::new();
     for item in doc.outline().into_iter().filter(|item| !item.title.is_empty()) {
         let caret = layout.caret(Pos::new(item.block, 0));
-        let target = XyzDestination::new(caret.page + 1, Point::from_xy(0.0, caret.top));
+        let target = XyzDestination::new(caret.page + front, Point::from_xy(0.0, caret.top));
         outline.push_child(OutlineNode::new(item.title.replace('\n', " "), target));
     }
     pdf.set_outline(outline);
@@ -162,7 +166,8 @@ fn title_page(
         fonts.centred(out, g, g.height * 0.35 + size * 4.0, size * 1.2, &meta.author);
         return;
     }
-    if is_script {
+    let is_prose = config.medium == Medium::Prose;
+    if is_script || is_prose {
         let first = g.height - g.bottom - line * contact.len().saturating_sub(1) as f32;
         for (i, text) in contact.iter().enumerate() {
             left(out, first + i as f32 * line, text);
@@ -183,7 +188,11 @@ fn title_page(
         fonts.draw(out, x, g.top + size, size, &words, Style::PLAIN);
     }
     let mut y = g.height * 0.36;
-    fonts.centred(out, g, y, size, &meta.display_title().to_uppercase());
+    if is_prose {
+        fonts.centred(out, g, y, size * 1.8, meta.display_title());
+    } else {
+        fonts.centred(out, g, y, size, &meta.display_title().to_uppercase());
+    }
     if !meta.author.is_empty() {
         let credit = match meta.credit.as_str() {
             "" if is_script => "Written by",

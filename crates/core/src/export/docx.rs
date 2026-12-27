@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 
-use super::{package, styled_runs, xml};
+use super::{has_front, package, styled_runs, xml};
 use crate::fonts::{BOOK_FONT, SCRIPT_FONT};
 use crate::layout::{CONTD, Config, Paper};
 use crate::model::{BlockKind, Ch, Document, Medium, Style, plain};
@@ -26,6 +26,8 @@ fn style_id(kind: BlockKind) -> &'static str {
         BlockKind::Paragraph => "BodyText",
         BlockKind::Quote => "Quote",
         BlockKind::SceneBreak => "SceneBreak",
+        BlockKind::Centred => "Centred",
+        BlockKind::RightAligned => "RightAligned",
     }
 }
 
@@ -70,6 +72,7 @@ fn text_paragraph(style: &str, text: &str) -> String {
 fn title_page(doc: &Document, meta: &Meta) -> String {
     let mut out = String::new();
     let is_book = doc.medium == Medium::Novel;
+    let is_prose = doc.medium == Medium::Prose;
     let contact = |out: &mut String| {
         for (i, line) in meta.contact.lines().enumerate() {
             let style = if i == 0 && !is_book { "ContactTop" } else { "Contact" };
@@ -84,10 +87,12 @@ fn title_page(doc: &Document, meta: &Meta) -> String {
         let words = format!("About {} words", rounded(doc.word_count()));
         out.push_str(&text_paragraph("Contact", &words));
     }
-    out.push_str(&text_paragraph("Title", &meta.display_title().to_uppercase()));
+    let title = meta.display_title();
+    let title = if is_prose { title.to_owned() } else { title.to_uppercase() };
+    out.push_str(&text_paragraph("Title", &title));
     if !meta.author.is_empty() {
         let credit = match meta.credit.as_str() {
-            "" if is_book => "by",
+            "" if is_book || is_prose => "by",
             "" => "Written by",
             credit => credit,
         };
@@ -120,9 +125,13 @@ fn body(doc: &Document) -> String {
     let mut out = String::new();
     let mut above: Option<BlockKind> = None;
     let mut last_speaker = String::new();
+    let prose = doc.medium == Medium::Prose;
     for block in &doc.blocks {
         // An untitled chapter still starts a new page.
-        if block.is_blank() && !matches!(block.kind, BlockKind::SceneBreak | BlockKind::Chapter) {
+        if !prose
+            && block.is_blank()
+            && !matches!(block.kind, BlockKind::SceneBreak | BlockKind::Chapter)
+        {
             continue;
         }
         let mut chars = block.display_chars();
@@ -143,7 +152,9 @@ fn body(doc: &Document) -> String {
             _ => {}
         }
         let style = match block.kind {
-            BlockKind::Paragraph if above != Some(BlockKind::Paragraph) => "FirstParagraph",
+            BlockKind::Paragraph if !prose && above != Some(BlockKind::Paragraph) => {
+                "FirstParagraph"
+            }
             kind => style_id(kind),
         };
         out.push_str(&paragraph(style, &runs(&chars)));
@@ -221,15 +232,24 @@ fn styles(config: &Config) -> String {
             // Pushes the details towards the foot of the page.
             style("ContactTop", "Contact Top", &spaced(5400), "");
         }
-        Medium::Novel => {
+        Medium::Novel | Medium::Prose => {
+            let prose = config.medium == Medium::Prose;
             let line = (config.spacing * 240.0).round() as u32;
             let spacing = format!(
                 "<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{line}\" w:lineRule=\"auto\"/>"
             );
             let chapter = (config.font_size * 1.4 * 2.0).round() as u32;
             style("Normal", "Normal", "<w:widowControl/>", "");
-            style("BodyText", "Body Text", &format!("{spacing}<w:ind w:firstLine=\"720\"/>"), "");
-            style("FirstParagraph", "First Paragraph", &spacing, "");
+            if prose {
+                let aligned = |to: &str| format!("{spacing}<w:jc w:val=\"{to}\"/>");
+                style("BodyText", "Body Text", &spacing, "");
+                style("Centred", "Centred", &aligned("center"), "");
+                style("RightAligned", "Right Aligned", &aligned("right"), "");
+            } else {
+                let indented = format!("{spacing}<w:ind w:firstLine=\"720\"/>");
+                style("BodyText", "Body Text", &indented, "");
+                style("FirstParagraph", "First Paragraph", &spacing, "");
+            }
             style(
                 "Quote",
                 "Quote",
@@ -245,8 +265,21 @@ fn styles(config: &Config) -> String {
             style(
                 "Heading1",
                 "heading 1",
-                "<w:keepNext/><w:pageBreakBefore/><w:spacing w:before=\"2400\" w:after=\"720\"/>\
-                 <w:jc w:val=\"center\"/><w:outlineLvl w:val=\"0\"/>",
+                match (prose, config.title_pages) {
+                    (false, _) => {
+                        "<w:keepNext/><w:pageBreakBefore/>\
+                         <w:spacing w:before=\"2400\" w:after=\"720\"/>\
+                         <w:jc w:val=\"center\"/><w:outlineLvl w:val=\"0\"/>"
+                    }
+                    (true, true) => {
+                        "<w:keepNext/><w:pageBreakBefore/>\
+                         <w:spacing w:before=\"0\" w:after=\"180\"/><w:outlineLvl w:val=\"0\"/>"
+                    }
+                    (true, false) => {
+                        "<w:keepNext/><w:spacing w:before=\"360\" w:after=\"180\"/>\
+                         <w:outlineLvl w:val=\"0\"/>"
+                    }
+                },
                 &format!("<w:sz w:val=\"{chapter}\"/>"),
             );
             style(
@@ -259,7 +292,11 @@ fn styles(config: &Config) -> String {
                 "Title",
                 "Title",
                 "<w:spacing w:before=\"4000\" w:after=\"480\"/><w:jc w:val=\"center\"/>",
-                "",
+                &if prose {
+                    format!("<w:sz w:val=\"{}\"/>", (config.font_size * 1.8 * 2.0).round())
+                } else {
+                    String::new()
+                },
             );
             style(
                 "Subtitle",
@@ -268,9 +305,15 @@ fn styles(config: &Config) -> String {
                 "",
             );
             style("Contact", "Contact", "", "");
+            // Pushes the details towards the foot of the page.
+            style("ContactTop", "Contact Top", "<w:spacing w:before=\"5400\" w:after=\"0\"/>", "");
         }
     }
-    style("Header", "header", "<w:jc w:val=\"right\"/>", "");
+    if config.medium == Medium::Prose {
+        style("Footer", "footer", "<w:jc w:val=\"center\"/>", "");
+    } else {
+        style("Header", "header", "<w:jc w:val=\"right\"/>", "");
+    }
     out.push_str("</w:styles>");
     out
 }
@@ -284,14 +327,23 @@ fn section(config: &Config, inner: &str) -> String {
         // Six inches of text on either paper, as on screen, plus a hair so
         // that rounding never pushes the sixtieth letter to the next line.
         Medium::Screenplay => (2160, w - 2160 - 8640 - 30),
-        Medium::Novel => (1440, 1440),
+        Medium::Novel | Medium::Prose => (1440, 1440),
     };
     format!(
         "<w:sectPr>{inner}<w:pgSz w:w=\"{w}\" w:h=\"{h}\"/><w:pgMar w:top=\"1440\" w:right=\"{right}\" \
          w:bottom=\"1440\" w:left=\"{left}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>\
          {}</w:sectPr>",
-        if inner.is_empty() { "" } else { "<w:pgNumType w:start=\"1\"/><w:titlePg/>" }
+        match config.medium {
+            _ if inner.is_empty() => "",
+            Medium::Prose => "<w:pgNumType w:start=\"1\"/>",
+            _ => "<w:pgNumType w:start=\"1\"/><w:titlePg/>",
+        }
     )
+}
+
+/// The page number: at the foot of the page in prose, or else at the top.
+fn running(config: &Config) -> &'static str {
+    if config.medium == Medium::Prose { "footer" } else { "header" }
 }
 
 fn header(config: &Config, meta: &Meta) -> String {
@@ -309,6 +361,10 @@ fn header(config: &Config, meta: &Meta) -> String {
                 .map(|s| format!("{s} / "))
                 .collect();
             format!("{}{field}", runs(&plain(&lead)))
+        }
+        Medium::Prose => {
+            let number = paragraph("Footer", field);
+            return format!("{HEAD}<w:ftr {NS}>{number}</w:ftr>");
         }
     };
     format!("{HEAD}<w:hdr {NS}>{}</w:hdr>", paragraph("Header", &content))
@@ -356,7 +412,7 @@ fn font_table(config: &Config, faces: &[usize]) -> String {
     let font = xml(&config.font.name);
     let (alt, family, pitch) = match config.medium {
         Medium::Screenplay => ("Courier New", "modern", "fixed"),
-        Medium::Novel => ("Garamond", "roman", "variable"),
+        Medium::Novel | Medium::Prose => ("Garamond", "roman", "variable"),
     };
     let embeds: String = faces
         .iter()
@@ -374,13 +430,18 @@ fn font_table(config: &Config, faces: &[usize]) -> String {
 pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
     // The first chapter's own page break would leave an empty page behind the
     // title page, but Word ignores it at the start of a section.
-    let title_end = format!("<w:p><w:pPr>{}</w:pPr></w:p>\n", section(config, ""));
+    let front = if has_front(doc, meta) {
+        let end = format!("<w:p><w:pPr>{}</w:pPr></w:p>\n", section(config, ""));
+        title_page(doc, meta) + &end
+    } else {
+        String::new()
+    };
+    let running = running(config);
     let body = body(doc);
-    let last = section(config, "<w:headerReference w:type=\"default\" r:id=\"rId3\"/>");
-    let document = format!(
-        "{HEAD}<w:document {NS}><w:body>\n{}{title_end}{body}{last}</w:body></w:document>",
-        title_page(doc, meta)
-    );
+    let last =
+        section(config, &format!("<w:{running}Reference w:type=\"default\" r:id=\"rId3\"/>"));
+    let document =
+        format!("{HEAD}<w:document {NS}><w:body>\n{front}{body}{last}</w:body></w:document>");
     let core = format!(
         "{HEAD}<cp:coreProperties \
          xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" \
@@ -415,7 +476,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
                  <Override PartName=\"/word/styles.xml\" ContentType=\"{WML}.styles+xml\"/>\
                  <Override PartName=\"/word/settings.xml\" ContentType=\"{WML}.settings+xml\"/>\
                  <Override PartName=\"/word/fontTable.xml\" ContentType=\"{WML}.fontTable+xml\"/>\
-                 <Override PartName=\"/word/header1.xml\" ContentType=\"{WML}.header+xml\"/>\
+                 <Override PartName=\"/word/{running}1.xml\" ContentType=\"{WML}.{running}+xml\"/>\
                  <Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>\
                  </Types>"
             ),
@@ -437,7 +498,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
                 "{HEAD}<Relationships xmlns=\"{PKG}\">\
                  <Relationship Id=\"rId1\" Type=\"{DOC}/styles\" Target=\"styles.xml\"/>\
                  <Relationship Id=\"rId2\" Type=\"{DOC}/fontTable\" Target=\"fontTable.xml\"/>\
-                 <Relationship Id=\"rId3\" Type=\"{DOC}/header\" Target=\"header1.xml\"/>\
+                 <Relationship Id=\"rId3\" Type=\"{DOC}/{running}\" Target=\"{running}1.xml\"/>\
                  <Relationship Id=\"rId4\" Type=\"{DOC}/settings\" Target=\"settings.xml\"/>\
                  </Relationships>"
             ),
@@ -455,7 +516,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
             false,
             format!("{HEAD}<w:settings {NS}><w:embedTrueTypeFonts/></w:settings>"),
         ),
-        ("word/header1.xml", false, header(config, meta)),
+        (&format!("word/{running}1.xml"), false, header(config, meta)),
         ("docProps/core.xml", false, core),
     ]
     .into_iter()

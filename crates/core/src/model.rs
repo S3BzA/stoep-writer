@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 pub enum Medium {
     Screenplay,
     Novel,
+    /// Poems and anything else that wants no rules: every line stays as it
+    /// was typed.
+    Prose,
 }
 
 impl Medium {
@@ -16,6 +19,7 @@ impl Medium {
         match self {
             Self::Screenplay => "Screenplay",
             Self::Novel => "Book",
+            Self::Prose => "Prose",
         }
     }
 
@@ -25,13 +29,25 @@ impl Medium {
         match self {
             Self::Screenplay => &[Scene, Action, Character, Parenthetical, Dialogue, Transition],
             Self::Novel => &[Chapter, Section, Paragraph, Quote, SceneBreak],
+            Self::Prose => &[Chapter, Section, Paragraph, Centred, RightAligned, Quote, SceneBreak],
+        }
+    }
+
+    /// What a kind is called here.
+    pub fn name_of(self, kind: BlockKind) -> &'static str {
+        match (self, kind) {
+            (Self::Prose, BlockKind::Chapter) => "Title",
+            (Self::Prose, BlockKind::Paragraph) => "Text",
+            (Self::Prose, BlockKind::Quote) => "Quote",
+            (Self::Prose, BlockKind::SceneBreak) => "Break",
+            _ => kind.label(),
         }
     }
 
     pub fn default_kind(self) -> BlockKind {
         match self {
             Self::Screenplay => BlockKind::Action,
-            Self::Novel => BlockKind::Paragraph,
+            Self::Novel | Self::Prose => BlockKind::Paragraph,
         }
     }
 }
@@ -51,9 +67,13 @@ pub enum BlockKind {
     Paragraph,
     Quote,
     SceneBreak,
+    // Only in prose
+    Centred,
+    RightAligned,
 }
 
 impl BlockKind {
+    /// The usual name. [`Medium::name_of`] knows where another one fits.
     pub fn label(self) -> &'static str {
         match self {
             Self::Scene => "Scene heading",
@@ -67,6 +87,8 @@ impl BlockKind {
             Self::Paragraph => "Paragraph",
             Self::Quote => "Letter or quote",
             Self::SceneBreak => "Scene break",
+            Self::Centred => "Centred",
+            Self::RightAligned => "Right-aligned",
         }
     }
 
@@ -227,6 +249,7 @@ impl Document {
         let first = match medium {
             Medium::Screenplay => Block::new(BlockKind::Scene, ""),
             Medium::Novel => Block::new(BlockKind::Chapter, "Chapter One"),
+            Medium::Prose => Block::new(BlockKind::Paragraph, ""),
         };
         let mut blocks = vec![first];
         if medium == Medium::Novel {

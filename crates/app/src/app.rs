@@ -8,6 +8,7 @@ use stoep_core::fonts::{Catalogue, FontSet};
 use stoep_core::model::Medium;
 use stoep_core::project::{Library, Project, is_in_project};
 
+use crate::frame;
 use crate::library::{Go, LibraryScreen};
 use crate::preferences;
 use crate::settings::Settings;
@@ -206,9 +207,21 @@ pub struct App {
     /// Closing failed to save; the writer decides what happens next.
     cannot_close: Option<String>,
     close_anyway: bool,
+    /// Tests have none.
+    #[cfg(windows)]
+    window: Option<frame::System>,
 }
 
 impl App {
+    /// The application in a window of its own.
+    pub fn open(places: Places, #[allow(unused)] cc: &eframe::CreationContext<'_>) -> Self {
+        Self {
+            #[cfg(windows)]
+            window: cc.winit_window().cloned(),
+            ..Self::new(places)
+        }
+    }
+
     pub fn new(places: Places) -> Self {
         let settings = Settings::load(&places.settings);
         let root = settings.library.clone().unwrap_or_else(|| places.library.clone());
@@ -239,6 +252,8 @@ impl App {
             window_title: String::new(),
             cannot_close: None,
             close_anyway: false,
+            #[cfg(windows)]
+            window: None,
         }
     }
 
@@ -314,6 +329,11 @@ impl App {
             }
         }
         self.toast(&ctx);
+        // Focus mode fills the screen, with nothing on it but the page.
+        if !self.common.focus {
+            let is_workspace = matches!(self.screen, Screen::Workspace(_));
+            frame::show(&ctx, &self.common.palette, is_workspace);
+        }
         self.window_title(&ctx);
     }
 
@@ -329,6 +349,10 @@ impl App {
         self.common.palette = self.common.settings.palette(system_is_dark);
         if self.dressed != Some(self.common.palette) {
             theme::apply(ctx, &self.common.palette);
+            #[cfg(windows)]
+            if let Some(window) = &self.window {
+                frame::tint(window, &self.common.palette);
+            }
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             self.dressed = Some(self.common.palette);
         }

@@ -419,7 +419,12 @@ fn work(shared: &Shared, dictionary: &OnceLock<Speller>, wake: &dyn Fn()) {
         let mut issues = speller.check(&job.text, &names);
         let is_prose = matches!(
             job.kind,
-            BlockKind::Action | BlockKind::Dialogue | BlockKind::Paragraph | BlockKind::Quote
+            BlockKind::Action
+                | BlockKind::Dialogue
+                | BlockKind::Paragraph
+                | BlockKind::Quote
+                | BlockKind::Centred
+                | BlockKind::RightAligned
         );
         if with_grammar && is_prose {
             let rules = grammar.get_or_insert_with(Grammar::new);
@@ -531,6 +536,37 @@ mod tests {
             "The colour drained from her face… and then she laughed.",
         ] {
             assert_eq!(grammar(text), vec![], "{text}");
+        }
+    }
+
+    /// A poem is checked one line at a time.
+    #[test]
+    fn leaves_lines_of_poetry_alone() {
+        let lines = [
+            "the rain, and then",
+            "and nothing",
+            "of the dust that",
+            "I carried home",
+            ", or so she said",
+            "blue. blue. blue",
+            "a slow",
+            "of all we were, and are",
+            "who walks the veld at night",
+            "Where the acacia leans",
+            "and I, and you",
+            "— stillness",
+            "to have been the",
+            "She sings of rain; she sings",
+            "o wind",
+            "were we",
+            "because the",
+            "no moon no moon",
+            "a",
+            "the light is",
+            "will not",
+        ];
+        for line in lines {
+            assert_eq!(grammar(line), [], "{line}");
         }
     }
 
