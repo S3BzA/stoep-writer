@@ -43,6 +43,8 @@ pub struct Settings {
     pub mode: Mode,
     pub light: LightTone,
     pub dark: DarkTone,
+    /// Behind the pages: the pattern that goes with the tone, or plain colour.
+    pub pattern: bool,
     pub book_font: String,
     pub book_size: f32,
     pub script_font: String,
@@ -80,6 +82,7 @@ impl Default for Settings {
             mode: Mode::default(),
             light: LightTone::default(),
             dark: DarkTone::default(),
+            pattern: true,
             book_font: BOOK_FONT.into(),
             book_size: 12.0,
             script_font: SCRIPT_FONT.into(),
@@ -139,7 +142,8 @@ impl Settings {
             Mode::Light => false,
             Mode::Dark => true,
         };
-        if dark { self.dark.palette() } else { self.light.palette() }
+        let palette = if dark { self.dark.palette() } else { self.light.palette() };
+        Palette { pattern: palette.pattern.filter(|_| self.pattern), ..palette }
     }
 
     pub fn font(&self, medium: Medium) -> (&str, f32) {

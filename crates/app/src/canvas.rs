@@ -11,6 +11,7 @@ use stoep_core::marks::Mark;
 use stoep_core::model::{Block, Medium, Style};
 use stoep_core::proof::{Issue, IssueKind, Proofer};
 
+use crate::pattern::{self, Fade};
 use crate::settings::Zoom;
 use crate::theme::Palette;
 use crate::typefaces::page_font;
@@ -219,6 +220,7 @@ impl Canvas {
         let page = vec2(geometry.width, geometry.height) * scale;
         let pages = sheet.fresh(editor).pages.len();
         let area = ui.available_rect_before_wrap();
+        pattern::paint(ui.painter(), area, view.palette, Fade::Even);
         // Typewriter mode needs room to centre the first and last lines.
         let slack = if view.typewriter { area.height() * 0.45 } else { GAP };
         let size = vec2(

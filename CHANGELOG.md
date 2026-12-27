@@ -10,6 +10,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 - Stoep Writer asks for your name the first time, then greets you by it: good morning, afternoon or evening. New projects use it as the author, and any project can have a different one.
 - Zoom buttons at the bottom right of every project, with the current level and a way back to 100%.
 - Eight more colour schemes: a light and a dark shade each of green, blue, red and pink.
+- Faint patterns behind the pages and on the first screen, one to suit each colour: contours, ferns, clouds, waves, coral, leather, blossoms, proteas, floor tiles and the southern night sky. Choose Solid colour in the preferences to do without.
 - Pressing Enter in the New project window creates the project.
 - The Formatting Guide opens with each book until you tick “Don’t show again”.
 - Notes have a Save button in place of Close.

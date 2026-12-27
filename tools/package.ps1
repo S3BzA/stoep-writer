@@ -4,6 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'target\package'
+$build = Join-Path $root 'target\package-build'  # Nobody runs the program from here, so it is never in use.
 $triple = 'x86_64-pc-windows-msvc'
 $version = [regex]::Match((Get-Content "$root\Cargo.toml" -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
@@ -19,11 +20,11 @@ $env:CARGO_ENCODED_RUSTFLAGS = @(
 ) -join [char]0x1f
 $env:CARGO_INCREMENTAL = '0'
 $env:CONST_RANDOM_SEED = 'stoep-writer'  # Else a library picks new numbers in every build.
-cargo build --release --locked --package stoep-writer --target $triple --target-dir "$out\build" --manifest-path "$root\Cargo.toml"
+cargo build --release --locked --package stoep-writer --target $triple --target-dir $build --manifest-path "$root\Cargo.toml"
 if ($LASTEXITCODE) { throw 'The build failed.' }
 
 $name = "stoep-writer-$version-windows-x64"
-$files = "$root\LICENSE.md", "$root\THIRD_PARTY_LICENCES.txt", "$out\build\$triple\release\stoep-writer.exe"
+$files = "$root\LICENSE.md", "$root\THIRD_PARTY_LICENCES.txt", "$build\$triple\release\stoep-writer.exe"
 Remove-Item "$out\$name.zip*" -Force
 
 # Files carry the time of the commit, so the zip is repeatable too.
@@ -46,7 +47,11 @@ $hash = (Get-FileHash "$out\$name.zip").Hash.ToLower()
 "zip      $hash"
 
 # The same files outside the zip, to try out here.
-$folder = Join-Path $out $name
-$null = New-Item -ItemType Directory $folder -Force
-try { Copy-Item $files $folder -Force }
-catch [IO.IOException] { "Stoep Writer is open, so $folder still has the version before this one." }
+# A copy that is open cannot be replaced, so the new one goes beside it.
+for ($n = 1; ; $n++) {
+    $folder = Join-Path $out $(if ($n -eq 1) { $name } else { "$name ($n)" })
+    $null = New-Item -ItemType Directory $folder -Force
+    try { Copy-Item $files $folder -Force; break }
+    catch [IO.IOException] { if ($n -ge 9) { throw } }
+}
+"to try   $folder\stoep-writer.exe"

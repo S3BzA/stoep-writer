@@ -396,6 +396,64 @@ fn comments_are_left_found_linked_and_ticked_off() {
     }
 }
 
+/// How many different colours are on the desk, to the right of the page.
+fn colours_beside_the_page(rig: &mut Rig) -> usize {
+    let image = rig.screen.render().unwrap();
+    let desk = (1420..1580).flat_map(|x| (500..840).map(move |y| (x, y)));
+    let seen = desk.map(|(x, y)| image.get_pixel(x, y).0);
+    seen.collect::<std::collections::HashSet<_>>().len()
+}
+
+fn patterns_follow(tones: &[&str]) {
+    let mut rig = Rig::sized(vec2(1600.0, 900.0));
+    rig.start("Book", "Karoo");
+    story(&mut rig);
+    for tone in tones {
+        let name = tone.to_lowercase().replace(' ', "-");
+        rig.key(CTRL, Key::Comma);
+        rig.screen.get_by_label(tone).click_accesskit();
+        rig.settle();
+        rig.key(Modifiers::NONE, Key::Escape);
+        assert!(colours_beside_the_page(&mut rig) > 3, "{tone} has a pattern");
+        rig.shot(&format!("g0-page-{name}"));
+        rig.click("‹  Projects");
+        rig.shot(&format!("g1-first-{name}"));
+        rig.click("Karoo");
+    }
+}
+
+#[test]
+fn patterns_follow_light_tones() {
+    patterns_follow(&["Old paper", "Linen", "Mist", "Fern", "Sky", "Coral", "Blossom"]);
+}
+
+#[test]
+fn patterns_follow_dark_tones() {
+    let tones = ["Warm black", "Charcoal", "Midnight", "Phthalo", "Navy", "Oxblood", "Mulberry"];
+    patterns_follow(&tones);
+}
+
+#[test]
+fn the_background_can_be_a_solid_colour() {
+    let mut rig = Rig::sized(vec2(1600.0, 900.0));
+    rig.start("Book", "Karoo");
+    rig.key(CTRL, Key::Comma);
+    rig.shot("g2-background-choice");
+    rig.click("Solid colour");
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.shot("g3-solid");
+    assert_eq!(colours_beside_the_page(&mut rig), 1);
+    rig.click("‹  Projects");
+    rig.shot("g4-solid-first");
+    assert_eq!(colours_beside_the_page(&mut rig), 1);
+    // It is remembered, and can be put back.
+    let mut rig = rig.restart();
+    rig.click("Preferences");
+    rig.click("Pattern");
+    let saved = std::fs::read_to_string(rig.home.path().join("preferences.toml")).unwrap();
+    assert!(saved.contains("pattern = true"), "{saved}");
+}
+
 /// In every colour, the smallest window and focus mode.
 #[test]
 fn comments_suit_every_look() {

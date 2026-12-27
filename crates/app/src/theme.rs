@@ -6,6 +6,8 @@ use eframe::egui::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::pattern::Pattern;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
@@ -67,6 +69,8 @@ pub trait Tone: Copy + PartialEq + 'static {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
+    /// On the desk, unless the writer wants it plain.
+    pub pattern: Option<Pattern>,
     /// Behind the pages, and the background of panels.
     pub desk: Color32,
     pub page: Color32,
@@ -84,7 +88,13 @@ pub struct Palette {
 impl Palette {
     /// The pattern on the desk: there if you look, gone when you read.
     pub fn watermark(&self) -> Color32 {
-        self.desk.lerp_to_gamma(self.line, if self.dark { 0.6 } else { 0.75 })
+        let strength = match self.pattern {
+            // So little of a night sky is drawn on.
+            Some(Pattern::Stars) => 1.0,
+            _ if self.dark => 0.6,
+            _ => 0.75,
+        };
+        self.desk.lerp_to_gamma(self.line, strength)
     }
 }
 
@@ -122,6 +132,7 @@ impl Tone for LightTone {
         match self {
             Self::OldPaper => Palette {
                 dark: false,
+                pattern: Some(Pattern::Stoep),
                 desk: rgb(0xEFE6D0),
                 page: rgb(0xFBF4E2),
                 ink: rgb(0x3A3126),
@@ -135,6 +146,7 @@ impl Tone for LightTone {
             },
             Self::Linen => Palette {
                 dark: false,
+                pattern: Some(Pattern::Stoep),
                 desk: rgb(0xECE9E2),
                 page: rgb(0xFAF8F3),
                 ink: rgb(0x33302C),
@@ -148,6 +160,7 @@ impl Tone for LightTone {
             },
             Self::Mist => Palette {
                 dark: false,
+                pattern: Some(Pattern::Stoep),
                 desk: rgb(0xE4EAEE),
                 page: rgb(0xF6F9FB),
                 ink: rgb(0x26313A),
@@ -161,6 +174,7 @@ impl Tone for LightTone {
             },
             Self::Fern => Palette {
                 dark: false,
+                pattern: Some(Pattern::Ferns),
                 desk: rgb(0xD3E6CF),
                 page: rgb(0xEDF6EA),
                 ink: rgb(0x1F3324),
@@ -174,6 +188,7 @@ impl Tone for LightTone {
             },
             Self::Sky => Palette {
                 dark: false,
+                pattern: Some(Pattern::Clouds),
                 desk: rgb(0xCFE1F4),
                 page: rgb(0xEAF3FC),
                 ink: rgb(0x1B2C40),
@@ -187,6 +202,7 @@ impl Tone for LightTone {
             },
             Self::Coral => Palette {
                 dark: false,
+                pattern: Some(Pattern::Coral),
                 desk: rgb(0xF3CFC8),
                 page: rgb(0xFCEAE6),
                 ink: rgb(0x3F2320),
@@ -200,6 +216,7 @@ impl Tone for LightTone {
             },
             Self::Blossom => Palette {
                 dark: false,
+                pattern: Some(Pattern::Blossom),
                 desk: rgb(0xF6D3E3),
                 page: rgb(0xFDECF4),
                 ink: rgb(0x3D2231),
@@ -245,6 +262,7 @@ impl Tone for DarkTone {
         match self {
             Self::WarmBlack => Palette {
                 dark: true,
+                pattern: Some(Pattern::Stars),
                 desk: rgb(0x191512),
                 page: rgb(0x231E1A),
                 ink: rgb(0xE4D8C7),
@@ -258,6 +276,7 @@ impl Tone for DarkTone {
             },
             Self::Charcoal => Palette {
                 dark: true,
+                pattern: Some(Pattern::Stars),
                 desk: rgb(0x181818),
                 page: rgb(0x222221),
                 ink: rgb(0xDEDCD7),
@@ -271,6 +290,7 @@ impl Tone for DarkTone {
             },
             Self::Midnight => Palette {
                 dark: true,
+                pattern: Some(Pattern::Stars),
                 desk: rgb(0x131920),
                 page: rgb(0x1B232C),
                 ink: rgb(0xD6DEE6),
@@ -285,6 +305,7 @@ impl Tone for DarkTone {
             // The page is phthalo green itself.
             Self::Phthalo => Palette {
                 dark: true,
+                pattern: Some(Pattern::Contours),
                 desk: rgb(0x0C2619),
                 page: rgb(0x123524),
                 ink: rgb(0xDCE9DE),
@@ -298,6 +319,7 @@ impl Tone for DarkTone {
             },
             Self::Navy => Palette {
                 dark: true,
+                pattern: Some(Pattern::Waves),
                 desk: rgb(0x0E1C39),
                 page: rgb(0x14274D),
                 ink: rgb(0xD8E2F3),
@@ -312,6 +334,7 @@ impl Tone for DarkTone {
             // Mistakes are amber, since red would be lost here.
             Self::Oxblood => Palette {
                 dark: true,
+                pattern: Some(Pattern::Leather),
                 desk: rgb(0x2C0D10),
                 page: rgb(0x3D1418),
                 ink: rgb(0xF2DCD8),
@@ -325,6 +348,7 @@ impl Tone for DarkTone {
             },
             Self::Mulberry => Palette {
                 dark: true,
+                pattern: Some(Pattern::Proteas),
                 desk: rgb(0x3C1029),
                 page: rgb(0x55193A),
                 ink: rgb(0xF5DDE8),

@@ -65,6 +65,10 @@ fn appearance(ui: &mut Ui, common: &mut Common) {
         let options = [Mode::Dark, Mode::Light, Mode::System].map(|m| (m, m.label()));
         choices(ui, &mut settings.mode, &options);
     });
+    row(ui, "Background", |ui| {
+        let options = [(false, "Solid colour"), (true, "Pattern")];
+        choices(ui, &mut settings.pattern, &options);
+    });
     ui.add_space(4.0);
     // Choosing a tone always shows it, even from the other mode.
     ui.weak("Light");
@@ -92,7 +96,7 @@ fn tones<T: Tone, const N: usize>(ui: &mut Ui, value: &mut T, all: [T; N], in_us
     ui.columns_const(|columns: &mut [Ui; N]| {
         for (ui, tone) in columns.iter_mut().zip(all) {
             let p = tone.palette();
-            let size = vec2(ui.available_width(), 62.0);
+            let size = vec2(ui.available_width(), 53.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let on = in_use && *value == tone;
             response

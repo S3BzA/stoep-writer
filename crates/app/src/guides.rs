@@ -621,6 +621,11 @@ const TOPICS: [Topic; 9] = [
                  to go back to 100%. What you print or export stays the same.",
             ),
             (
+                "Colours and patterns.",
+                "In the preferences, choose a colour for the pages. Each brings its own faint \
+                 pattern to the space behind them. For none, set Background to Solid colour.",
+            ),
+            (
                 "A daily goal.",
                 "Click the count for today, at the bottom right, to see the last two weeks and \
                  set how many words you want to write each day.",

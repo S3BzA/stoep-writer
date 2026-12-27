@@ -14,7 +14,7 @@ use stoep_core::project::{Entry, Library, Meta};
 use crate::app::Common;
 use crate::greeting;
 use crate::guides;
-use crate::pattern;
+use crate::pattern::{self, Fade};
 use crate::theme::serif;
 use crate::widgets::{choices, count, dialog, field, primary, quiet, row, title};
 
@@ -73,7 +73,7 @@ impl LibraryScreen {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.desk).inner_margin(margin))
             .show(ui, |ui| {
-                pattern::paint(ui.painter(), ui.ctx().content_rect(), &p);
+                pattern::paint(ui.painter(), ui.ctx().content_rect(), &p, Fade::Up);
                 let bar = vec2(ui.available_width(), 62.0);
                 let across = egui::Layout::right_to_left(egui::Align::Center);
                 ui.allocate_ui_with_layout(bar, across, |ui| {
@@ -131,7 +131,7 @@ impl LibraryScreen {
     fn introduce(&mut self, ui: &mut Ui, common: &mut Common) {
         let p = common.palette;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(p.desk)).show(ui, |ui| {
-            pattern::paint(ui.painter(), ui.ctx().content_rect(), &p);
+            pattern::paint(ui.painter(), ui.ctx().content_rect(), &p, Fade::Up);
         });
         let name = self.name.get_or_insert_with(|| common.settings.author.clone());
         let (mut keep, mut skip) = (false, false);
