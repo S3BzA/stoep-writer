@@ -7,7 +7,9 @@ use crate::model::{Block, BlockKind, Document, Medium};
 /// Fountain has no way to say "this is dialogue" without a character's name
 /// above it. Such leftovers are common mid-draft, so they are labelled with a
 /// Fountain note, which other apps ignore.
-const DIALOGUE_NOTE: &str = "[[scrypted:dialogue]]";
+const DIALOGUE_NOTE: &str = "[[stoep:dialogue]]";
+/// The same, from before the application was renamed.
+const OLD_DIALOGUE_NOTE: &str = "[[scrypted:dialogue]]";
 
 const TITLE_KEYS: [&str; 10] = [
     "title",
@@ -191,7 +193,7 @@ fn paragraph(lines: &[&str], out: &mut Vec<Block>) {
     let trimmed = first.trim();
     let rest = &lines[1..];
 
-    if trimmed == DIALOGUE_NOTE {
+    if [DIALOGUE_NOTE, OLD_DIALOGUE_NOTE].contains(&trimmed) {
         return speech(rest, out);
     }
     if let Some(text) = first.strip_prefix('!') {
@@ -310,6 +312,14 @@ mod tests {
         ];
         let text = write(&Document::from_blocks(Medium::Screenplay, blocks.clone()), &TITLE);
         assert_eq!(shape(&parse(&text)), shape(&blocks), "{text}");
+    }
+
+    #[test]
+    fn loose_dialogue_from_before_the_rename_is_still_dialogue() {
+        let blocks = [Block::new(Action, "Dust."), Block::new(Dialogue, "You came.")];
+        let old = write_body(&blocks).replace(DIALOGUE_NOTE, OLD_DIALOGUE_NOTE);
+        assert!(old.contains("scrypted"));
+        assert_eq!(shape(&parse(&old)), shape(&blocks));
     }
 
     #[test]

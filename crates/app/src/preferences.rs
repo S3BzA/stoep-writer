@@ -4,8 +4,8 @@ use eframe::egui::{
     self, Align2, Context, CornerRadius, FontId, Id, Margin, RichText, Role, Sense, Slider, Stroke,
     StrokeKind, Ui, WidgetInfo, vec2,
 };
-use scrypted_core::fonts::{BOOK_FONT, SCRIPT_FONT};
-use scrypted_core::model::Medium;
+use stoep_core::fonts::{BOOK_FONT, SCRIPT_FONT};
+use stoep_core::model::Medium;
 
 use crate::app::Common;
 use crate::settings::Settings;

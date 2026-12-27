@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 
-use scrypted_core::export::{Format, export};
-use scrypted_core::fonts::FontSet;
-use scrypted_core::layout::{BookFormat, Config, Paper};
-use scrypted_core::model::{Document, Medium};
-use scrypted_core::project::Meta;
-use scrypted_core::{fountain, markdown};
+use stoep_core::export::{Format, export};
+use stoep_core::fonts::FontSet;
+use stoep_core::layout::{BookFormat, Config, Paper};
+use stoep_core::model::{Document, Medium};
+use stoep_core::project::Meta;
+use stoep_core::{fountain, markdown};
 
 fn script() -> (Document, Config, Meta) {
     let mut text = String::from(

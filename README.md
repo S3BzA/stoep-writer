@@ -1,6 +1,8 @@
-# Scrypted
+# Stoep Writer
 
-A quiet place to write novels and screenplays. You write; Scrypted sets the page.
+A quiet place to write novels and screenplays. You write; Stoep Writer sets the page.
+
+A *stoep* is the veranda at the front of a South African house, where people sit and tell stories.
 
 It is a native desktop application written in Rust, with South African English spelling and grammar built in. Nothing you write leaves your computer.
 
@@ -22,10 +24,10 @@ It is a native desktop application written in Rust, with South African English s
 You need [Rust](https://rustup.rs) 1.95 or later. On Windows you also need the "Desktop development with C++" part of the Visual Studio Build Tools.
 
 ```
-cargo run --release -p scrypted
+cargo run --release -p stoep-writer
 ```
 
-The finished program is `target/release/scrypted.exe`. It needs no other files, so you can move it anywhere.
+The finished program is `target/release/stoep-writer.exe`. It needs no other files, so you can move it anywhere.
 
 ## Keys
 
@@ -48,7 +50,7 @@ Right-click an underlined word for suggestions, and right-click a project for mo
 
 ## Where your work lives
 
-Projects are ordinary folders in `Documents/Scrypted`, or wherever you choose in the preferences:
+Projects are ordinary folders in `Documents/Stoep Writer`, or wherever you choose in the preferences:
 
 ```
 The Long Dry/
@@ -58,9 +60,9 @@ The Long Dry/
   notes/                one Markdown file for each note
 ```
 
-Work is saved a moment after you stop typing. If another program changes a manuscript while it is open here, Scrypted keeps both versions. Deleted projects and notes go to the recycle bin.
+Work is saved a moment after you stop typing. If another program changes a manuscript while it is open here, Stoep Writer keeps both versions. Deleted projects and notes go to the recycle bin.
 
-Set the environment variable `SCRYPTED_HOME` to keep preferences and projects together in one folder, for example on a memory stick.
+Set the environment variable `STOEP_HOME` to keep preferences and projects together in one folder, for example on a memory stick.
 
 ## Working on it
 
@@ -74,7 +76,7 @@ Set the environment variable `SCRYPTED_HOME` to keep preferences and projects to
 cargo test
 ```
 
-The tests in `crates/app/tests` click and type through the real application without opening a window. Set `SCRYPTED_SHOTS` to a folder to get a picture of every screen.
+The tests in `crates/app/tests` click and type through the real application without opening a window. Set `STOEP_SHOTS` to a folder to get a picture of every screen.
 
 South African words the dictionary lacks go in `assets/dictionaries/en_ZA_extra.txt`.
 

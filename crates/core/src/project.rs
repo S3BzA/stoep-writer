@@ -403,7 +403,7 @@ mod tests {
 
     fn library() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
-        let library = Library::new(dir.path().join("Scrypted"));
+        let library = Library::new(dir.path().join("Stoep Writer"));
         (dir, library)
     }
 

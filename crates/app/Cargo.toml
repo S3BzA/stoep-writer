@@ -1,5 +1,5 @@
 [package]
-name = "scrypted"
+name = "stoep-writer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ eframe = { version = "0.38.1", default-features = false, features = ["accesskit"
 egui = "0.38.1"
 open = "5.4.5"
 rfd = "0.18.0"
-scrypted-core = { path = "../core" }
+stoep-core = { path = "../core" }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 

@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui::{IconData, ViewportBuilder};
-use scrypted::app::{App, Places};
+use stoep_writer::app::{App, Places};
 
 /// A folded page on a warm ground, drawn here so there is no image to ship.
 fn icon() -> IconData {
@@ -27,12 +27,16 @@ fn icon() -> IconData {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("Scrypted")
-            .with_app_id("scrypted")
+            .with_title("Stoep Writer")
+            .with_app_id("stoep-writer")
             .with_icon(icon())
             .with_inner_size([1240.0, 860.0])
             .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
     };
-    eframe::run_native("Scrypted", options, Box::new(|_| Ok(Box::new(App::new(Places::find())))))
+    eframe::run_native(
+        "Stoep Writer",
+        options,
+        Box::new(|_| Ok(Box::new(App::new(Places::find())))),
+    )
 }

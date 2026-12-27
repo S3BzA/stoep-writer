@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use scrypted_core::files::write_atomic;
-use scrypted_core::fonts::{BOOK_FONT, SCRIPT_FONT};
-use scrypted_core::model::Medium;
 use serde::{Deserialize, Serialize};
+use stoep_core::files::write_atomic;
+use stoep_core::fonts::{BOOK_FONT, SCRIPT_FONT};
+use stoep_core::model::Medium;
 
 use crate::theme::{DarkTone, LightTone, Mode, Palette, Tone};
 

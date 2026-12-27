@@ -1,4 +1,4 @@
-//! Everything Scrypted knows about writing, independent of any user interface:
+//! Everything Stoep Writer knows about writing, independent of any user interface:
 //! documents, editing, page layout, projects on disk, proofing and export.
 
 pub mod editor;

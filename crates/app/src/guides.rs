@@ -6,7 +6,7 @@ use eframe::egui::{
     self, Align, Align2, Context, FontId, Frame, Id, Key, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
-use scrypted_core::model::{BlockKind, Medium, Style};
+use stoep_core::model::{BlockKind, Medium, Style};
 
 use crate::app::Common;
 use crate::theme::{Palette, serif};
@@ -210,7 +210,7 @@ const ELEMENTS: [Element; 6] = {
             lines: &[(Character, "THANDI"), (Dialogue, "You’re late. The rain isn’t.")],
             about: &[
                 "What is said. Press Enter after the name to get here. If the speech crosses \
-                      a page, Scrypted adds (MORE) and (CONT’D).",
+                      a page, Stoep Writer adds (MORE) and (CONT’D).",
             ],
         },
         Element {
@@ -229,7 +229,7 @@ const TERMS: [(&str, &str); 10] = [
     ("CONTINUOUS", "Follows the last scene with no gap in time."),
     ("(V.O.)", "Voice-over: a narrator, a thought, or the far end of a phone call."),
     ("(O.S.)", "Off screen: in the scene, but not in view."),
-    ("(CONT’D)", "The same person speaks again after some action. Scrypted adds it for you."),
+    ("(CONT’D)", "The same person speaks again after some action. Stoep Writer adds it for you."),
     ("SUPER:", "Words shown on the screen, such as a date or a place."),
     ("INTERCUT", "Moves back and forth between two places, such as a phone call."),
     ("MONTAGE", "A run of short moments that show time passing."),
@@ -474,12 +474,12 @@ const TOPICS: [Topic; 7] = [
             (
                 "It saves by itself.",
                 "Your work is saved about a second after you stop typing, and again when you \
-                 switch to another window, go back to your projects or close Scrypted. Ctrl+S \
+                 switch to another window, go back to your projects or close Stoep Writer. Ctrl+S \
                  saves at once.",
             ),
             (
                 "Check the bottom right corner.",
-                "It says Saved, Saving… or Not saved. If something goes wrong, Scrypted tells \
+                "It says Saved, Saving… or Not saved. If something goes wrong, Stoep Writer tells \
                  you and keeps trying, and it won’t close over unsaved work without asking.",
             ),
             (
@@ -490,7 +490,7 @@ const TOPICS: [Topic; 7] = [
             ("Deleting is reversible.", "Deleted projects and notes go to the recycle bin."),
             (
                 "Keep a backup.",
-                "Scrypted doesn’t keep old versions, and it forgets what can be undone when you \
+                "Stoep Writer doesn’t keep old versions, and it forgets what can be undone when you \
                  close a project. Copy the folder below somewhere safe now and then.",
             ),
         ],

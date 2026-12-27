@@ -1,12 +1,12 @@
 //! The application: which screen is showing, and what every screen shares.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{self, Context, Key, RichText, Ui, ViewportCommand, vec2};
-use scrypted_core::fonts::{Catalogue, FontSet};
-use scrypted_core::model::Medium;
-use scrypted_core::project::{Library, Project};
+use stoep_core::fonts::{Catalogue, FontSet};
+use stoep_core::model::Medium;
+use stoep_core::project::{Library, Project};
 
 use crate::library::{Go, LibraryScreen};
 use crate::preferences;
@@ -16,7 +16,7 @@ use crate::typefaces;
 use crate::widgets::{dialog, quiet};
 use crate::workspace::Workspace;
 
-/// Where Scrypted keeps things on this computer.
+/// Where Stoep Writer keeps things on this computer.
 #[derive(Clone)]
 pub struct Places {
     pub settings: PathBuf,
@@ -24,22 +24,38 @@ pub struct Places {
 }
 
 impl Places {
-    /// `SCRYPTED_HOME` keeps everything in one folder, for testing or for
+    /// `STOEP_HOME` keeps everything in one folder, for testing or for
     /// carrying on a memory stick.
     pub fn find() -> Self {
-        if let Some(home) = std::env::var_os("SCRYPTED_HOME").map(PathBuf::from) {
+        if let Some(home) = std::env::var_os("STOEP_HOME").map(PathBuf::from) {
             return Self::inside(home);
         }
-        let settings = directories::ProjectDirs::from("", "", "Scrypted")
-            .map_or_else(|| PathBuf::from("."), |d| d.config_dir().to_owned());
+        let config =
+            |name| directories::ProjectDirs::from("", "", name).map(|d| d.config_dir().to_owned());
+        let settings = config("Stoep Writer").unwrap_or_else(|| PathBuf::from("."));
+        if let Some(old) = config("Scrypted") {
+            carry_over(&old.join("preferences.toml"), &settings.join("preferences.toml"));
+        }
         let documents = directories::UserDirs::new()
             .and_then(|d| d.document_dir().map(ToOwned::to_owned))
             .unwrap_or_else(|| settings.clone());
-        Self { settings: settings.join("preferences.toml"), library: documents.join("Scrypted") }
+        Self {
+            settings: settings.join("preferences.toml"),
+            library: documents.join("Stoep Writer"),
+        }
     }
 
     pub fn inside(home: PathBuf) -> Self {
         Self { settings: home.join("preferences.toml"), library: home.join("Projects") }
+    }
+}
+
+/// Keeps the preferences from before the application was renamed.
+fn carry_over(old: &Path, new: &Path) {
+    if old.is_file() && !new.exists() {
+        // Without them the application starts with the usual preferences.
+        let _ = new.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::copy(old, new);
     }
 }
 
@@ -254,7 +270,7 @@ impl App {
         };
         let page = self.common.font(medium);
         if self.typeset.as_ref().is_none_or(|t| !Arc::ptr_eq(t, &page)) {
-            let serif = self.common.fonts.load(scrypted_core::fonts::BOOK_FONT);
+            let serif = self.common.fonts.load(stoep_core::fonts::BOOK_FONT);
             let serif = serif.expect("the bundled fonts always load");
             typefaces::install(ctx, &serif, &page, self.interface.as_deref());
             self.typeset = Some(page);
@@ -330,8 +346,8 @@ impl App {
 
     fn window_title(&mut self, ctx: &Context) {
         let title = match &self.screen {
-            Screen::Library(_) => "Scrypted".to_owned(),
-            Screen::Workspace(w) => format!("{} – Scrypted", w.title()),
+            Screen::Library(_) => "Stoep Writer".to_owned(),
+            Screen::Workspace(w) => format!("{} – Stoep Writer", w.title()),
         };
         if title != self.window_title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
@@ -356,5 +372,24 @@ impl eframe::App for App {
 
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         self.common.palette.desk.to_normalized_gamma_f32()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferences_are_carried_over_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("old.toml"), dir.path().join("new/preferences.toml"));
+        carry_over(&old, &new);
+        assert!(!new.exists());
+        std::fs::write(&old, "zoom = 1.5").unwrap();
+        carry_over(&old, &new);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "zoom = 1.5");
+        std::fs::write(&new, "zoom = 2.0").unwrap();
+        carry_over(&old, &new);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "zoom = 2.0");
     }
 }

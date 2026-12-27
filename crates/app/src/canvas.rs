@@ -5,10 +5,10 @@ use eframe::egui::{
     Modifiers, Painter, Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, text::TextFormat, vec2,
 };
-use scrypted_core::editor::{Editor, Match, Pos};
-use scrypted_core::layout::{Config, Engine, Layout};
-use scrypted_core::model::{Block, Medium, Style};
-use scrypted_core::proof::{Issue, IssueKind, Proofer};
+use stoep_core::editor::{Editor, Match, Pos};
+use stoep_core::layout::{Config, Engine, Layout};
+use stoep_core::model::{Block, Medium, Style};
+use stoep_core::proof::{Issue, IssueKind, Proofer};
 
 use crate::theme::Palette;
 use crate::typefaces::page_font;

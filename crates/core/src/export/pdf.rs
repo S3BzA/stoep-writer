@@ -103,7 +103,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
     let mut about = Metadata::new()
         .title(meta.display_title().to_owned())
         .language("en-ZA".to_owned())
-        .creator("Scrypted".to_owned());
+        .creator("Stoep Writer".to_owned());
     if !meta.author.is_empty() {
         about = about.authors(vec![meta.author.clone()]);
     }

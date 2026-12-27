@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, FontId, FontTweak};
-use scrypted_core::fonts::{FaceData, FontSet};
-use scrypted_core::model::Style;
+use stoep_core::fonts::{FaceData, FontSet};
+use stoep_core::model::Style;
 
 const PAGE_FACES: [&str; 4] = ["page-0", "page-1", "page-2", "page-3"];
 

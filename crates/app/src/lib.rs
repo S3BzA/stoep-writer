@@ -1,4 +1,4 @@
-//! Scrypted's user interface. The binary only opens the window; everything
+//! Stoep Writer's user interface. The binary only opens the window; everything
 //! lives here so that tests can drive the real application.
 
 pub mod app;

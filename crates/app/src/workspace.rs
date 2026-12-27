@@ -10,13 +10,13 @@ use eframe::egui::{
     self, Align, Button, Context, Frame, Id, Key, Layout, Margin, Modifiers, Panel, Rect, RichText,
     ScrollArea, Sense, Stroke, Ui, pos2, vec2,
 };
-use scrypted_core::editor::{Editor, Match, Pos};
-use scrypted_core::export::{Format, export};
-use scrypted_core::files::{safe_name, write_atomic};
-use scrypted_core::layout::Config;
-use scrypted_core::model::{Block, BlockKind, Document, Medium, OutlineItem};
-use scrypted_core::project::{NoteKind, Project, Saved, today};
-use scrypted_core::proof::{Proofer, name_words};
+use stoep_core::editor::{Editor, Match, Pos};
+use stoep_core::export::{Format, export};
+use stoep_core::files::{safe_name, write_atomic};
+use stoep_core::layout::Config;
+use stoep_core::model::{Block, BlockKind, Document, Medium, OutlineItem};
+use stoep_core::project::{NoteKind, Project, Saved, today};
+use stoep_core::proof::{Proofer, name_words};
 
 use crate::app::Common;
 use crate::canvas::{Ask, Canvas, Sheet, View};
@@ -471,7 +471,7 @@ impl Workspace {
                     .editor
                     .selected()
                     .iter()
-                    .map(|b| scrypted_core::model::count_words(b.chars()))
+                    .map(|b| stoep_core::model::count_words(b.chars()))
                     .sum();
                 ui.weak(if chosen > 0 {
                     format!("{} of {}", number(chosen), count(self.words, "word", "words"))

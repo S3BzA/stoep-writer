@@ -6,9 +6,9 @@ use eframe::egui::{
     self, Align2, CornerRadius, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke,
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
-use scrypted_core::layout::{BookFormat, Paper};
-use scrypted_core::model::Medium;
-use scrypted_core::project::{Entry, Library, Meta};
+use stoep_core::layout::{BookFormat, Paper};
+use stoep_core::model::Medium;
+use stoep_core::project::{Entry, Library, Meta};
 
 use crate::app::Common;
 use crate::guides;
@@ -50,7 +50,7 @@ impl LibraryScreen {
             .frame(egui::Frame::new().fill(p.desk).inner_margin(margin))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(title("Scrypted", 34.0));
+                    ui.label(title("Stoep Writer", 34.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if quiet(ui, "Preferences").clicked() {
                             common.preferences_open = true;
@@ -103,7 +103,7 @@ impl LibraryScreen {
         ui.vertical_centered(|ui| {
             ui.label(title("Every story starts with an empty page.", 28.0));
             ui.add_space(4.0);
-            ui.weak("Start a book or a screenplay. Scrypted takes care of the formatting.");
+            ui.weak("Start a book or a screenplay. Stoep Writer takes care of the formatting.");
             ui.add_space(18.0);
             if primary(ui, &common.palette, "Start writing").clicked() {
                 self.start(common);

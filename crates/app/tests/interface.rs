@@ -1,7 +1,7 @@
 //! Drives the real application without a window: clicks its buttons, types on
 //! its pages, and checks what ends up on the screen and on disk.
 //!
-//! Set `SCRYPTED_SHOTS` to a folder to get pictures of every screen.
+//! Set `STOEP_SHOTS` to a folder to get pictures of every screen.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use scrypted::app::{App, Places};
+use stoep_writer::app::{App, Places};
 use tempfile::TempDir;
 
 struct Rig {
@@ -100,7 +100,7 @@ impl Rig {
     }
 
     fn shot(&mut self, name: &str) {
-        let Some(folder) = std::env::var_os("SCRYPTED_SHOTS") else { return };
+        let Some(folder) = std::env::var_os("STOEP_SHOTS") else { return };
         std::fs::create_dir_all(&folder).unwrap();
         self.settle();
         let image = self.screen.render().unwrap();
