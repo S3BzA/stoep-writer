@@ -2,6 +2,15 @@
 
 What is new in each version of Stoep Writer, newest first. The section for a version becomes the text of its release.
 
+## 0.2.0
+
+- **Plan** your story as a mind map: ideas on cards, joined by lines, with your characters, places and notes among them.
+- New projects show exactly where they will be saved. You can change your main folder right there, and your existing projects can move along with it.
+- The Formatting Guide opens with each book until you tick “Don’t show again”.
+- Notes have a Save button in place of Close.
+- The Saved sign in the bottom corner now covers notes too.
+- The New project window fits small screens.
+
 ## 0.1.0
 
 The first version.

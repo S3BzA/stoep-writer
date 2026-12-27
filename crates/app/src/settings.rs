@@ -32,6 +32,8 @@ pub struct Settings {
     /// Fade everything but the current paragraph in focus mode.
     pub dim: bool,
     pub sidebar: bool,
+    /// Show the formatting guide whenever a book is opened.
+    pub guide_on_open: bool,
     /// Words to write per day. Zero means no goal.
     pub daily_goal: usize,
     /// Used for new projects.
@@ -60,6 +62,7 @@ impl Default for Settings {
             typewriter: false,
             dim: true,
             sidebar: true,
+            guide_on_open: true,
             daily_goal: 500,
             author: String::new(),
             dictionary: Vec::new(),

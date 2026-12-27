@@ -6,6 +6,7 @@ mod canvas;
 mod guides;
 mod library;
 mod pattern;
+mod planner;
 mod preferences;
 mod settings;
 mod theme;

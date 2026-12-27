@@ -411,11 +411,13 @@ pub fn turn_slides(ctx: &Context, at: &mut usize) {
 }
 
 /// Returns false once it is closed.
-pub fn book_slides(ctx: &Context, common: &Common, at: &mut usize) -> bool {
+pub fn book_slides(ctx: &Context, common: &mut Common, at: &mut usize) -> bool {
     let p = common.palette;
     let slide = &SLIDES[*at];
     let mut close = false;
-    close |= dialog(ctx, "book-slides", slide.name, 500.0, |ui| {
+    close |= dialog(ctx, "book-slides", name(Medium::Novel), 500.0, |ui| {
+        ui.label(title(slide.name, 19.0));
+        ui.add_space(4.0);
         // Every slide is the same height, so that the buttons stay put.
         paper(&p).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -445,6 +447,12 @@ pub fn book_slides(ctx: &Context, common: &Common, at: &mut usize) -> bool {
             ui.weak(format!("{} of {}", *at + 1, SLIDES.len()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 close |= quiet(ui, "Close").clicked();
+                let mut never = !common.settings.guide_on_open;
+                let about = "It opens with every book until you tick this. You can always find \
+                             it at the top of the window.";
+                if ui.checkbox(&mut never, "Don’t show again").on_hover_text(about).changed() {
+                    common.settings.guide_on_open = !never;
+                }
             });
         });
     });
@@ -455,7 +463,7 @@ pub fn book_slides(ctx: &Context, common: &Common, at: &mut usize) -> bool {
 pub fn name(medium: Medium) -> &'static str {
     match medium {
         Medium::Screenplay => "Cheat sheet",
-        Medium::Novel => "Formatting",
+        Medium::Novel => "Formatting Guide",
     }
 }
 
@@ -467,7 +475,7 @@ struct Topic {
     points: &'static [(&'static str, &'static str)],
 }
 
-const TOPICS: [Topic; 7] = [
+const TOPICS: [Topic; 8] = [
     Topic {
         name: "Saving",
         points: &[
@@ -486,6 +494,11 @@ const TOPICS: [Topic; 7] = [
                 "Your files are yours.",
                 "Each project is an ordinary folder. The text is a plain file that other \
                  programs can open: Markdown for books, Fountain for screenplays.",
+            ),
+            (
+                "Choose where.",
+                "A new project shows the folder it will be saved in. All your projects share one \
+                 main folder, and if you change it, Stoep Writer offers to move them there.",
             ),
             ("Deleting is reversible.", "Deleted projects and notes go to the recycle bin."),
             (
@@ -511,7 +524,7 @@ const TOPICS: [Topic; 7] = [
             (
                 "Open the guide with F1.",
                 "Screenplays have a cheat sheet that stays open while you write. Books have a \
-                 few slides showing what each option is for.",
+                 Formatting Guide: a few slides showing what each option is for.",
             ),
             (
                 "Let it finish names.",
@@ -530,10 +543,36 @@ const TOPICS: [Topic; 7] = [
             ),
             (
                 "Remember people and places.",
-                "Under Notes, keep characters, places and anything else beside the page. Names \
-                 you add there are never marked as misspelt.",
+                "Under Notes, keep characters, places and anything else beside the page. Save \
+                 puts a note away. Names you add there are never marked as misspelt.",
             ),
             ("Find and replace.", "Press Ctrl+F to find something, or Ctrl+H to replace it."),
+        ],
+    },
+    Topic {
+        name: "Planning",
+        points: &[
+            (
+                "Map your story.",
+                "Open a project and click Plan at the top, or press F2. Your title is in the \
+                 middle, and ideas branch out from it on cards.",
+            ),
+            (
+                "Add and join ideas.",
+                "Click the + on a card to add an idea that belongs to it, or drag the + to \
+                 another card to join the two. While typing, Tab goes on to a new idea and Enter \
+                 finishes. Click a line to remove it.",
+            ),
+            (
+                "Bring in your notes.",
+                "Choose + From notes to put a character, place or note on the plan. It stays \
+                 the same note, so you can open and change it from either place.",
+            ),
+            (
+                "Move around.",
+                "Drag a card to move it, or the background to look around. Hold Ctrl and scroll \
+                 to zoom, and click Show all to see everything.",
+            ),
         ],
     },
     Topic {
@@ -586,6 +625,7 @@ const TOPICS: [Topic; 7] = [
         name: "Keys",
         points: &[
             ("F1", "Cheat sheet or formatting guide"),
+            ("F2", "Plan"),
             ("F11", "Focus mode"),
             ("Ctrl+1 to Ctrl+6", "What the paragraph is"),
             ("Ctrl+B, I, U", "Bold, italic, underline"),

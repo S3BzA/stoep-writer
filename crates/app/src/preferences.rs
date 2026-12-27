@@ -32,7 +32,7 @@ pub fn show(ctx: &Context, common: &mut Common, medium: Option<Medium>) {
                         fonts(ui, common, medium);
                         writing(ui, &mut common.settings);
                         proofing(ui, &mut common.settings);
-                        files(ui, common);
+                        files(ui, common, medium.is_some());
                     },
                 );
             });
@@ -238,21 +238,21 @@ fn proofing(ui: &mut Ui, settings: &mut Settings) {
     }
 }
 
-fn files(ui: &mut Ui, common: &mut Common) {
+fn files(ui: &mut Ui, common: &mut Common, writing: bool) {
     section(ui, "Files");
     ui.weak("Projects are kept in");
-    let root = common.settings.library.clone().unwrap_or_else(|| common.places.library.clone());
-    ui.add(egui::Label::new(root.display().to_string()).wrap());
+    ui.add(egui::Label::new(common.library.root.display().to_string()).wrap());
+    // Moving the project that is open would pull its folder from under it.
+    if writing {
+        ui.weak("To change this, first go back to your projects.");
+        return;
+    }
     ui.horizontal(|ui| {
-        if ui.button("Choose another folder…").clicked()
-            && let Some(folder) = rfd::FileDialog::new().set_directory(&root).pick_folder()
-        {
-            common.settings.library = Some(folder);
-            common
-                .say("Projects already in the old folder stay there. Move them to see them here.");
+        if ui.button("Choose another folder…").clicked() {
+            common.pick_library();
         }
         if common.settings.library.is_some() && quiet(ui, "Use the usual place").clicked() {
-            common.settings.library = None;
+            common.change_library(common.places.library.clone());
         }
     });
 }

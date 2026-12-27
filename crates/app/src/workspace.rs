@@ -22,6 +22,7 @@ use crate::app::Common;
 use crate::canvas::{Ask, Canvas, Sheet, View};
 use crate::guides;
 use crate::library::page_choices;
+use crate::planner::{self, Planner};
 use crate::theme::serif;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
 
@@ -67,6 +68,10 @@ pub struct Workspace {
     save_failed: bool,
     note: Option<usize>,
     note_edited_at: Option<f64>,
+    planner: Planner,
+    /// The plan is showing instead of the page.
+    planning: bool,
+    plan_edited_at: Option<f64>,
     /// A new note is waiting for its name.
     naming: bool,
     details: bool,
@@ -104,10 +109,14 @@ impl Workspace {
             save_failed: false,
             note: None,
             note_edited_at: None,
+            planner: Planner::new(),
+            planning: false,
+            plan_edited_at: None,
             naming: false,
             details: false,
             exporting: false,
-            guide: None,
+            guide: (project.meta.medium == Medium::Novel && common.settings.guide_on_open)
+                .then_some(0),
             find: None,
             project,
             editor,
@@ -149,6 +158,10 @@ impl Workspace {
         self.save_failed = true;
         self.recount();
         self.save_open_note()?;
+        if self.plan_edited_at.is_some() {
+            self.project.save_plan()?;
+            self.plan_edited_at = None;
+        }
         let saved = self.project.save_document(self.editor.doc())?;
         let pages = self.sheet.fresh(&self.editor).pages.len();
         let meta = &mut self.project.meta;
@@ -202,15 +215,19 @@ impl Workspace {
         self.recount();
 
         let unsaved = self.saved != self.editor.version();
-        let note_ready = self.note_edited_at.is_some_and(|t| now - t >= SAVE_AFTER);
         // After a failure, wait a while before trying again.
         let patience = if self.save_failed { 15.0 } else { SAVE_AFTER };
         let left_window = ctx.input(|i| !i.focused) && !self.save_failed;
-        if (unsaved && (quiet_for >= patience || left_window)) || note_ready {
+        let beside = [self.note_edited_at, self.plan_edited_at];
+        let ready = beside.iter().flatten().any(|t| now - t >= patience || left_window);
+        if (unsaved && (quiet_for >= patience || left_window)) || ready {
             if !self.save_and_tell(common) {
                 self.edited_at = now;
+                for edited in [&mut self.note_edited_at, &mut self.plan_edited_at] {
+                    *edited = edited.map(|_| now);
+                }
             }
-        } else if unsaved || self.note_edited_at.is_some() {
+        } else if self.is_unsaved() {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
 
@@ -239,6 +256,44 @@ impl Workspace {
                 self.proofer.request(nearest, names, settings.grammar);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            }
+        }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.saved != self.editor.version()
+            || self.note_edited_at.is_some()
+            || self.plan_edited_at.is_some()
+    }
+
+    // ---- The plan ---------------------------------------------------------
+
+    fn plan(&mut self, on: bool) {
+        if self.planning == on {
+            return;
+        }
+        self.planning = on;
+        if on {
+            self.find = None;
+            self.planner.open(&mut self.project);
+        } else {
+            self.planner.finish_typing(&mut self.project.plan);
+            self.canvas.reveal(true);
+        }
+    }
+
+    fn show_plan(&mut self, ui: &mut Ui, common: &mut Common) {
+        let (asks, changed) = self.planner.show(ui, &mut self.project, &common.palette);
+        if changed {
+            self.plan_edited_at = Some(ui.input(|i| i.time));
+        }
+        for ask in asks {
+            match ask {
+                planner::Ask::Leave => self.plan(false),
+                planner::Ask::OpenNote(at) => match self.save_open_note() {
+                    Ok(()) => self.note = Some(at),
+                    Err(e) => common.fail(format!("Not saved: {e:#}")),
+                },
             }
         }
     }
@@ -289,6 +344,9 @@ impl Workspace {
         self.update_matches();
 
         egui::CentralPanel::no_frame().frame(Frame::new().fill(p.desk)).show(ui, |ui| {
+            if self.planning {
+                return self.show_plan(ui, common);
+            }
             let view = View {
                 palette: &p,
                 zoom: common.settings.zoom,
@@ -353,7 +411,11 @@ impl Workspace {
         if pressed(Modifiers::COMMAND, Key::Backslash) {
             common.settings.sidebar = !common.settings.sidebar;
         }
+        if pressed(Modifiers::NONE, Key::F2) && !common.focus {
+            self.plan(!self.planning);
+        }
         if pressed(Modifiers::NONE, Key::F11) {
+            self.plan(false);
             common.set_focus(ctx, !common.focus);
             self.canvas.reveal(true);
         }
@@ -400,11 +462,18 @@ impl Workspace {
                     self.exporting = true;
                 }
                 if quiet(ui, "Focus").on_hover_text("Only the page (F11)").clicked() {
+                    self.plan(false);
                     common.set_focus(ui.ctx(), true);
                     self.canvas.reveal(true);
                 }
                 let guide = quiet(ui, guides::name(self.medium()));
-                right = guide.rect.left();
+                let plan =
+                    Button::new("Plan").selected(self.planning).frame_when_inactive(self.planning);
+                let plan = ui.add(plan);
+                right = plan.rect.left();
+                if plan.on_hover_text("A mind map of your story (F2)").clicked() {
+                    self.plan(!self.planning);
+                }
                 if guide.on_hover_text("What each kind of paragraph is for (F1)").clicked() {
                     self.toggle_guide();
                 }
@@ -436,6 +505,16 @@ impl Workspace {
             ui.style_mut()
                 .text_styles
                 .insert(egui::TextStyle::Body, egui::FontId::proportional(12.5));
+            if self.planning {
+                let ideas = self.project.plan.cards.len();
+                ui.weak(count(ideas, "card", "cards"));
+                ui.weak("·");
+                ui.weak("Double-click to add or edit. Drag to move.");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.saved_or_not(ui, common);
+                });
+                return;
+            }
             let kind = self.editor.kind();
             let menu = quiet_menu(ui, kind.label(), |ui| {
                 for (i, k) in self.medium().kinds().iter().enumerate() {
@@ -452,14 +531,7 @@ impl Workspace {
             menu.on_hover_text("What this paragraph is");
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let state = if self.save_failed {
-                    RichText::new("Not saved").color(common.palette.spelling)
-                } else if self.saved != self.editor.version() {
-                    RichText::new("Saving…").weak()
-                } else {
-                    RichText::new("Saved").weak()
-                };
-                ui.label(state);
+                self.saved_or_not(ui, common);
                 ui.weak("·");
                 self.goal(ui, common);
                 ui.weak("·");
@@ -479,6 +551,16 @@ impl Workspace {
                     count(self.words, "word", "words")
                 });
             });
+        });
+    }
+
+    fn saved_or_not(&self, ui: &mut Ui, common: &Common) {
+        ui.label(if self.save_failed {
+            RichText::new("Not saved").color(common.palette.spelling)
+        } else if self.is_unsaved() {
+            RichText::new("Saving…").weak()
+        } else {
+            RichText::new("Saved").weak()
         });
     }
 
@@ -653,6 +735,7 @@ impl Workspace {
             Medium::Screenplay => "+  Scene",
         };
         if quiet(ui, RichText::new(label).color(p.accent)).clicked() {
+            self.plan(false);
             let chapters = self.outline.iter().filter(|o| o.level == 0).count();
             match self.medium() {
                 Medium::Novel => {
@@ -663,10 +746,12 @@ impl Workspace {
             self.canvas.reveal(true);
         }
         if let Some((from, to)) = shift {
+            self.plan(false);
             self.editor.move_section(from, to);
             self.canvas.reveal(true);
         }
         if let Some(block) = go {
+            self.plan(false);
             self.editor.move_to(Pos::new(block, 0), false);
             self.canvas.reveal(true);
         }
@@ -716,12 +801,12 @@ impl Workspace {
 
     fn note_panel(&mut self, ui: &mut Ui, common: &mut Common) {
         let Some(at) = self.note else { return };
-        let mut close = false;
+        let mut save = false;
         let mut delete = false;
         ui.horizontal(|ui| {
             ui.weak(self.project.notes[at].kind.label());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                close = quiet(ui, "Close").clicked();
+                save = primary(ui, &common.palette, "Save").clicked();
                 delete = quiet(ui, "Delete").on_hover_text("Moves it to the recycle bin").clicked();
             });
         });
@@ -762,6 +847,10 @@ impl Workspace {
             self.note_edited_at = Some(ui.input(|i| i.time));
         }
         if renamed {
+            // The plan shows the name too.
+            if !self.project.plan.cards.is_empty() {
+                self.plan_edited_at = self.note_edited_at;
+            }
             self.vocabulary += 1;
             self.counted = None;
         }
@@ -770,23 +859,34 @@ impl Workspace {
                 Ok(()) => {
                     self.note = None;
                     self.note_edited_at = None;
+                    if !self.project.plan.cards.is_empty() {
+                        self.plan_edited_at = Some(ui.input(|i| i.time));
+                    }
                     self.counted = None;
                     common.say("Moved to the recycle bin");
                 }
                 Err(e) => common.fail(format!("{e:#}")),
             }
-        } else if close {
+        } else if save {
             match self.save_open_note() {
-                Ok(()) => self.note = None,
+                Ok(()) => {
+                    self.note = None;
+                    common.say("Saved. Click its name in the sidebar to open it again.");
+                }
                 Err(e) => common.fail(format!("Not saved: {e:#}")),
             }
-            self.canvas.reveal(false);
+            if self.planning {
+                self.planner.take_keyboard();
+            } else {
+                self.canvas.reveal(false);
+            }
         }
     }
 
     // ---- Finding ----------------------------------------------------------
 
     fn open_find(&mut self, replacing: bool) {
+        self.plan(false);
         let selected = self.editor.selected();
         let query = match &selected[..] {
             [one] if one.len() < 80 => one.text(),
@@ -1006,7 +1106,7 @@ impl Workspace {
         self.canvas.reveal(false);
     }
 
-    fn show_guide(&mut self, ctx: &Context, common: &Common) {
+    fn show_guide(&mut self, ctx: &Context, common: &mut Common) {
         let Some(slide) = &mut self.guide else { return };
         let open = match self.project.meta.medium {
             // The cheat sheet stays beside the page. Esc closes it.

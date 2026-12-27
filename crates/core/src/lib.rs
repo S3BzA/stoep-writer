@@ -10,6 +10,7 @@ pub mod layout;
 pub mod markdown;
 pub mod markup;
 pub mod model;
+pub mod plan;
 pub mod project;
 pub mod proof;
 pub mod smart;

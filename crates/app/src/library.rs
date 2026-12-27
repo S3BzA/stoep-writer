@@ -1,5 +1,6 @@
 //! The first screen: every project, and the way to start a new one.
 
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use eframe::egui::{
@@ -19,6 +20,8 @@ use crate::widgets::{choices, count, dialog, field, primary, quiet, row, title};
 const CARD: egui::Vec2 = vec2(232.0, 168.0);
 
 pub struct LibraryScreen {
+    /// The folder that `entries` came from.
+    root: PathBuf,
     entries: Vec<Entry>,
     search: String,
     draft: Option<Meta>,
@@ -28,18 +31,27 @@ pub struct LibraryScreen {
 }
 
 pub enum Go {
-    Open(std::path::PathBuf),
+    Open(PathBuf),
     Create(Meta),
 }
 
 impl LibraryScreen {
     pub fn new(library: &Library) -> Self {
         Self {
+            root: library.root.clone(),
             entries: library.list(),
             search: String::new(),
             draft: None,
             deleting: None,
             help: None,
+        }
+    }
+
+    /// Lists the projects again if the main folder has changed.
+    pub fn follow(&mut self, library: &Library) {
+        if self.root != library.root {
+            self.root = library.root.clone();
+            self.entries = library.list();
         }
     }
 
@@ -163,35 +175,42 @@ impl LibraryScreen {
         go
     }
 
-    fn new_project(&mut self, ctx: &egui::Context, common: &Common) -> Option<Meta> {
+    fn new_project(&mut self, ctx: &egui::Context, common: &mut Common) -> Option<Meta> {
         let mut created = None;
         let mut close = false;
         let meta = self.draft.as_mut()?;
-        close |= dialog(ctx, "new-project", "A new project", 420.0, |ui| {
-            ui.columns_const(|[book, script]| {
-                for (ui, medium, about) in [
-                    (book, Medium::Novel, "Novels, novellas, memoirs"),
-                    (script, Medium::Screenplay, "Film and television scripts"),
-                ] {
-                    if medium_choice(ui, common, meta.medium == medium, medium.label(), about) {
-                        *meta = Meta {
-                            title: std::mem::take(&mut meta.title),
-                            ..Meta::new("", &meta.author.clone(), medium)
-                        };
+        close |= dialog(ctx, "new-project", "A new project", 460.0, |ui| {
+            let mut enter = false;
+            // In a small window this part scrolls, so that the rest stays.
+            let room = (ctx.content_rect().height() - 290.0).max(120.0);
+            ScrollArea::vertical().max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+                ui.columns_const(|[book, script]| {
+                    for (ui, medium, about) in [
+                        (book, Medium::Novel, "Novels, novellas, memoirs"),
+                        (script, Medium::Screenplay, "Film and television scripts"),
+                    ] {
+                        if medium_choice(ui, common, meta.medium == medium, medium.label(), about) {
+                            *meta = Meta {
+                                title: std::mem::take(&mut meta.title),
+                                ..Meta::new("", &meta.author.clone(), medium)
+                            };
+                        }
                     }
+                });
+                ui.add_space(10.0);
+                let first = field(ui, "Title", &mut meta.title, "Untitled");
+                if ui.memory(|m| m.focused().is_none()) {
+                    first.request_focus();
                 }
+                ui.add_space(4.0);
+                let author = field(ui, "Written by", &mut meta.author, "Your name");
+                enter = (first.lost_focus() || author.lost_focus())
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(8.0);
+                page_choices(ui, meta);
             });
-            ui.add_space(10.0);
-            let first = field(ui, "Title", &mut meta.title, "Untitled");
-            if ui.memory(|m| m.focused().is_none()) {
-                first.request_focus();
-            }
-            ui.add_space(4.0);
-            let author = field(ui, "Written by", &mut meta.author, "Your name");
-            let enter = first.lost_focus() || author.lost_focus();
-            let enter = enter && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.add_space(8.0);
-            page_choices(ui, meta);
+            ui.add_space(6.0);
+            saved_in(ui, common, &meta.title);
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 if primary(ui, &common.palette, "Create").clicked() || enter {
@@ -231,6 +250,28 @@ impl LibraryScreen {
             self.deleting = None;
         }
     }
+}
+
+/// Exactly where the new project will be, and a way to change that.
+fn saved_in(ui: &mut Ui, common: &mut Common, title: &str) {
+    let edge = Stroke::new(1.0, common.palette.line);
+    let frame = egui::Frame::new().stroke(edge).corner_radius(6);
+    frame.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.weak("This project will be saved in");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Change…").clicked() {
+                    common.pick_library();
+                }
+            });
+        });
+        let folder = common.library.folder_for(title);
+        ui.add(egui::Label::new(folder.display().to_string()).wrap());
+        let note = "All your projects share one main folder. Changing it here changes it for all \
+                    of them.";
+        ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+    });
 }
 
 /// Page size, and for books whether to see a manuscript or a paperback.

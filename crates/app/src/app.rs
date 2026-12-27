@@ -6,14 +6,14 @@ use std::sync::Arc;
 use eframe::egui::{self, Context, Key, RichText, Ui, ViewportCommand, vec2};
 use stoep_core::fonts::{Catalogue, FontSet};
 use stoep_core::model::Medium;
-use stoep_core::project::{Library, Project};
+use stoep_core::project::{Library, Project, is_in_project};
 
 use crate::library::{Go, LibraryScreen};
 use crate::preferences;
 use crate::settings::Settings;
 use crate::theme::{self, Palette};
 use crate::typefaces;
-use crate::widgets::{dialog, quiet};
+use crate::widgets::{count, dialog, primary, quiet};
 use crate::workspace::Workspace;
 
 /// Where Stoep Writer keeps things on this computer.
@@ -78,6 +78,9 @@ pub struct Common {
     pub preferences_open: bool,
     /// Hide everything but the page.
     pub focus: bool,
+    /// A new main folder, waiting to hear what happens to the projects in
+    /// the old one.
+    moving: Option<PathBuf>,
     toast: Option<Toast>,
 }
 
@@ -104,14 +107,75 @@ impl Common {
         })
     }
 
-    /// Follows a change of the library folder in the preferences.
-    fn library_moved(&mut self) -> bool {
-        let root = self.settings.library.as_ref().unwrap_or(&self.places.library);
-        if self.library.root == *root {
-            return false;
+    /// Lets the writer choose another main folder.
+    pub fn pick_library(&mut self) {
+        let start = rfd::FileDialog::new().set_directory(&self.library.root);
+        if let Some(folder) = start.set_title("Where should your projects be kept?").pick_folder() {
+            self.change_library(folder);
         }
-        self.library = Library::new(root.clone());
-        true
+    }
+
+    /// Changes the main folder. If there are projects in the old one, asks
+    /// first whether they should come along.
+    pub fn change_library(&mut self, to: PathBuf) {
+        let same = |a: &Path, b: &Path| {
+            a == b || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+        };
+        if same(&to, &self.library.root) {
+            return;
+        }
+        if is_in_project(&to) {
+            self.fail("That folder belongs to a project. Please choose one outside it.");
+        } else if self.library.list().is_empty() {
+            self.set_library(to);
+        } else {
+            self.moving = Some(to);
+        }
+    }
+
+    fn set_library(&mut self, root: PathBuf) {
+        self.settings.library = (root != self.places.library).then(|| root.clone());
+        self.library = Library::new(root);
+    }
+
+    fn ask_about_moving(&mut self, ctx: &Context) {
+        let Some(to) = self.moving.clone() else { return };
+        let old = self.library.root.clone();
+        let projects = count(self.library.list().len(), "project", "projects");
+        let (mut bring, mut leave, mut cancel) = (false, false, false);
+        cancel |= dialog(ctx, "move-projects", "Move your projects too?", 440.0, |ui| {
+            let path = |ui: &mut Ui, name: &str, path: &Path| {
+                ui.weak(name);
+                ui.add(egui::Label::new(path.display().to_string()).wrap());
+                ui.add_space(4.0);
+            };
+            path(ui, &format!("You have {projects} in"), &old);
+            path(ui, "New projects will be saved in", &to);
+            ui.label("Projects left in the old folder are safe, but won’t be listed here.");
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                bring = primary(ui, &self.palette, "Move them too").clicked();
+                leave = ui.button("Leave them there").clicked();
+                cancel |= quiet(ui, "Cancel").clicked();
+            });
+        });
+        if bring {
+            let (moved, left) = self.library.move_all(&to);
+            if moved > 0 {
+                self.set_library(to);
+            }
+            if left.is_empty() {
+                self.say(format!("Moved {projects}"));
+            } else {
+                let left = left.join(", ");
+                self.fail(format!("Could not move {left}. Still in {}.", old.display()));
+            }
+        } else if leave {
+            self.set_library(to);
+        }
+        if bring || leave || cancel {
+            self.moving = None;
+        }
     }
 
     pub fn set_focus(&mut self, ctx: &Context, on: bool) {
@@ -165,6 +229,7 @@ impl App {
                 fonts,
                 preferences_open: false,
                 focus: false,
+                moving: None,
                 toast: None,
             },
             dressed: None,
@@ -175,6 +240,11 @@ impl App {
             cannot_close: None,
             close_anyway: false,
         }
+    }
+
+    /// As if the writer had picked this folder, which tests cannot do.
+    pub fn change_library(&mut self, to: PathBuf) {
+        self.common.change_library(to);
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -232,11 +302,10 @@ impl App {
                 Screen::Library(_) => None,
             };
             preferences::show(&ctx, &mut self.common, medium);
-            if let Screen::Library(_) = self.screen
-                && self.common.library_moved()
-            {
-                self.screen = Screen::Library(Box::new(LibraryScreen::new(&self.common.library)));
-            }
+        }
+        self.common.ask_about_moving(&ctx);
+        if let Screen::Library(library) = &mut self.screen {
+            library.follow(&self.common.library);
         }
         if self.common.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
             self.saved_settings = self.common.settings.clone();
@@ -251,7 +320,6 @@ impl App {
     fn leave_project(&mut self, ctx: &Context) {
         self.common.set_focus(ctx, false);
         self.common.toast = None;
-        self.common.library_moved();
         self.screen = Screen::Library(Box::new(LibraryScreen::new(&self.common.library)));
     }
 

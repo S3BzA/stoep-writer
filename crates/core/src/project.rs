@@ -5,6 +5,7 @@
 //!   project.toml            title, author, page format, goals
 //!   manuscript.md           the book (or manuscript.fountain for a script)
 //!   notes/characters/*.md   and places/, research/
+//!   plan.toml               the mind map, once there is one
 //!   progress.toml           words written per day
 //! ```
 
@@ -22,9 +23,11 @@ use crate::fountain::{self, TitlePage};
 use crate::layout::{BookFormat, Paper};
 use crate::markdown;
 use crate::model::{Document, Medium};
+use crate::plan::Plan;
 
 const META: &str = "project.toml";
 const PROGRESS: &str = "progress.toml";
+const PLAN: &str = "plan.toml";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
@@ -122,12 +125,36 @@ impl Library {
         entries
     }
 
+    /// Where a new project with this title will be kept.
+    pub fn folder_for(&self, title: &str) -> PathBuf {
+        unused(&self.root, &safe_name(title), "")
+    }
+
+    /// Moves every project to another folder, without replacing anything
+    /// there. Returns how many moved, and the titles of any that could not.
+    pub fn move_all(&self, to: &Path) -> (usize, Vec<String>) {
+        let entries = self.list();
+        let all = entries.len();
+        let left: Vec<String> = entries
+            .into_iter()
+            .filter(|entry| move_project(&entry.dir, to).is_err())
+            .map(|entry| entry.meta.display_title().to_owned())
+            .collect();
+        (all - left.len(), left)
+    }
+
     pub fn create(&self, meta: Meta) -> Result<Project> {
-        let dir = unused(&self.root, &safe_name(&meta.title), "");
+        let dir = self.folder_for(&meta.title);
         fs::create_dir_all(&dir)
             .with_context(|| format!("could not create the folder {}", dir.display()))?;
-        let mut project =
-            Project { dir, meta, notes: Vec::new(), progress: Progress::default(), on_disk: None };
+        let mut project = Project {
+            dir,
+            meta,
+            notes: Vec::new(),
+            plan: Plan::default(),
+            progress: Progress::default(),
+            on_disk: None,
+        };
         project.save_meta()?;
         project.save_document(&Document::new(project.meta.medium))?;
         Ok(project)
@@ -148,6 +175,29 @@ impl Library {
         }
         trash::delete(&entry.dir).context("could not move the project to the recycle bin")
     }
+}
+
+/// Whether a folder is a project or lies inside one.
+pub fn is_in_project(folder: &Path) -> bool {
+    folder.ancestors().any(|dir| dir.join(META).is_file())
+}
+
+fn move_project(dir: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    let name = dir.file_name().context("the project has no name")?.to_string_lossy();
+    let target = unused(to, &name, "");
+    if fs::rename(dir, &target).is_ok() {
+        return Ok(());
+    }
+    // Another drive: copy everything, and only then let go of the original.
+    if let Err(e) = copy_dir(dir, &target) {
+        // Nothing was there before, so this is only our own half-made copy.
+        let _ = fs::remove_dir_all(&target);
+        return Err(e);
+    }
+    // If this fails the project is in both places, which loses nothing.
+    let _ = trash::delete(dir);
+    Ok(())
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {
@@ -252,6 +302,7 @@ pub struct Project {
     pub dir: PathBuf,
     pub meta: Meta,
     pub notes: Vec<Note>,
+    pub plan: Plan,
     pub progress: Progress,
     /// The manuscript as we last read or wrote it, to notice other programs
     /// changing it.
@@ -287,7 +338,8 @@ impl Project {
             (Some(text), Medium::Novel) => markdown::read(text),
         };
         let notes = read_notes(dir);
-        let project = Self { dir: dir.to_owned(), meta, notes, progress, on_disk: text };
+        let plan = read_plan(dir)?;
+        let project = Self { dir: dir.to_owned(), meta, notes, plan, progress, on_disk: text };
         Ok((project, doc))
     }
 
@@ -357,8 +409,41 @@ impl Project {
     pub fn delete_note(&mut self, at: usize) -> Result<()> {
         trash::delete(&self.notes[at].path)
             .context("could not move the note to the recycle bin")?;
-        self.notes.remove(at);
+        self.forget_note(at);
         Ok(())
+    }
+
+    /// Cards that stood for the note stay in the plan as plain ideas.
+    fn forget_note(&mut self, at: usize) {
+        let key = self.note_key(at);
+        let note = self.notes.remove(at);
+        for card in self.plan.cards.iter_mut().filter(|c| c.note.as_ref() == Some(&key)) {
+            card.note = None;
+            card.text = note.title.clone();
+        }
+        self.plan.tidy();
+    }
+
+    /// What the plan calls a note: its file, which keeps its name when the
+    /// note is given another title.
+    pub fn note_key(&self, at: usize) -> String {
+        let path = &self.notes[at].path;
+        let inside = path.strip_prefix(self.dir.join("notes")).unwrap_or(path);
+        inside.to_string_lossy().replace('\\', "/")
+    }
+
+    pub fn note_called(&self, key: &str) -> Option<usize> {
+        (0..self.notes.len()).find(|at| self.note_key(*at) == key)
+    }
+
+    pub fn save_plan(&mut self) -> Result<()> {
+        for i in 0..self.plan.cards.len() {
+            let at = self.plan.cards[i].note.as_deref().and_then(|key| self.note_called(key));
+            if let Some(at) = at {
+                self.plan.cards[i].text = self.notes[at].title.clone();
+            }
+        }
+        write_atomic(&self.dir.join(PLAN), toml::to_string_pretty(&self.plan)?.as_bytes())
     }
 
     /// Names that should never be marked as misspelt.
@@ -369,6 +454,27 @@ impl Project {
             .map(|n| n.title.as_str())
             .chain(self.meta.dictionary.iter().map(String::as_str))
             .chain([self.meta.title.as_str(), self.meta.author.as_str()])
+    }
+}
+
+/// A damaged plan is set aside, so that it neither keeps the manuscript from
+/// opening nor is overwritten.
+fn read_plan(dir: &Path) -> Result<Plan> {
+    let path = dir.join(PLAN);
+    if !path.exists() {
+        return Ok(Plan::default());
+    }
+    let text = fs::read_to_string(&path).ok();
+    match text.and_then(|text| toml::from_str::<Plan>(&text).ok()) {
+        Some(mut plan) => {
+            plan.tidy();
+            Ok(plan)
+        }
+        None => {
+            fs::rename(&path, unused(dir, "plan (damaged)", ".toml"))
+                .with_context(|| format!("could not read {}", path.display()))?;
+            Ok(Plan::default())
+        }
     }
 }
 
@@ -455,6 +561,61 @@ mod tests {
         let project = library.create(Meta::new("X", "", Medium::Novel)).unwrap();
         fs::write(project.manuscript_path(), [0xff, 0xfe, 0x00]).unwrap();
         assert!(Project::open(&project.dir).is_err());
+    }
+
+    #[test]
+    fn a_plan_follows_the_notes_it_shows() {
+        let (_dir, library) = library();
+        let mut project = library.create(Meta::new("X", "", Medium::Novel)).unwrap();
+        let at = project.add_note(NoteKind::Character, "New character").unwrap();
+        project.notes[at].title = "Thandi".into();
+        project.save_note(at).unwrap();
+        let idea = project.plan.add("She comes home", (0.0, 0.0));
+        let card = project.plan.add("", (250.0, 0.0));
+        project.plan.card_mut(card).unwrap().note = Some(project.note_key(at));
+        project.plan.join(idea, card);
+        project.save_plan().unwrap();
+
+        let (mut again, _) = Project::open(&project.dir).unwrap();
+        assert_eq!(again.plan, project.plan);
+        assert_eq!(again.plan.card(card).unwrap().text, "Thandi");
+        let key = again.plan.card(card).unwrap().note.clone().unwrap();
+        assert_eq!(key, "characters/New character.md");
+        assert_eq!(again.note_called(&key), Some(0));
+        again.forget_note(0);
+        let left = again.plan.card(card).unwrap();
+        assert_eq!((left.text.as_str(), &left.note), ("Thandi", &None));
+        assert_eq!(again.plan.links.len(), 1);
+    }
+
+    #[test]
+    fn a_damaged_plan_is_set_aside_and_the_book_still_opens() {
+        let (_dir, library) = library();
+        let project = library.create(Meta::new("X", "", Medium::Novel)).unwrap();
+        fs::write(project.dir.join(PLAN), "not a plan [").unwrap();
+        let (again, _) = Project::open(&project.dir).unwrap();
+        assert_eq!(again.plan, Plan::default());
+        let kept = fs::read_to_string(project.dir.join("plan (damaged).toml")).unwrap();
+        assert_eq!(kept, "not a plan [");
+    }
+
+    #[test]
+    fn projects_move_together_and_replace_nothing() {
+        let (dir, library) = library();
+        for title in ["One", "Two"] {
+            library.create(Meta::new(title, "", Medium::Novel)).unwrap();
+        }
+        let elsewhere = Library::new(dir.path().join("Elsewhere"));
+        elsewhere.create(Meta::new("One", "Someone else", Medium::Novel)).unwrap();
+        assert_eq!(library.move_all(&elsewhere.root), (2, Vec::new()));
+        assert!(library.list().is_empty());
+        let mut found: Vec<(String, String)> =
+            elsewhere.list().into_iter().map(|e| (e.meta.title, e.meta.author)).collect();
+        found.sort();
+        let expected = [("One", ""), ("One", "Someone else"), ("Two", "")];
+        assert_eq!(found, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+        assert!(is_in_project(&elsewhere.root.join("Two").join("notes")));
+        assert!(!is_in_project(&elsewhere.root));
     }
 
     #[test]

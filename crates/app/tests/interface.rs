@@ -84,6 +84,11 @@ impl Rig {
         self.write(title);
         self.click("Create");
         assert!(self.has("Export"), "the project is open");
+        // The guide greets every book until it is told not to.
+        if self.has("Don’t show again") {
+            self.click("Don’t show again");
+            self.click("Close");
+        }
     }
 
     fn folder(&self, title: &str) -> PathBuf {
@@ -303,6 +308,7 @@ fn help_explains_saving_and_the_rest() {
         "Saving",
         "Formatting",
         "Outline and notes",
+        "Planning",
         "Focus and goals",
         "Spelling",
         "Exporting",
@@ -378,6 +384,190 @@ fn slides_show_what_each_book_format_is_for() {
 }
 
 #[test]
+fn the_formatting_guide_greets_books_until_told_not_to() {
+    let mut rig = Rig::new();
+    let begin = |rig: &mut Rig, button: &str, medium: &str, title: &str| {
+        rig.click(button);
+        rig.click(medium);
+        rig.write(title);
+        rig.click("Create");
+    };
+    begin(&mut rig, "Start writing", "Screenplay", "Script");
+    assert!(!rig.has("Don’t show again"), "scripts have the cheat sheet instead");
+    rig.click("‹  Projects");
+    begin(&mut rig, "New project", "Book", "Karoo");
+    assert!(rig.has("Don’t show again") && rig.has("1 of 7"));
+    rig.shot("b0-greeting");
+    rig.click("Close");
+    rig.write("Dust.");
+    assert!(rig.manuscript("Karoo").contains("Dust."), "the page has the keyboard");
+
+    // It was not told to stop, so it is back.
+    let mut rig = rig.restart();
+    rig.click("Karoo");
+    assert!(rig.has("1 of 7"));
+    rig.click("Don’t show again");
+    rig.click("Close");
+    let mut rig = rig.restart();
+    rig.click("Karoo");
+    assert!(!rig.has("1 of 7"));
+    rig.click("Formatting Guide");
+    assert!(rig.has("1 of 7"));
+}
+
+/// Moves the pointer with the button held, as a hand would.
+fn drag(rig: &mut Rig, from: egui::Pos2, to: egui::Pos2) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    rig.screen.event(Event::PointerMoved(from));
+    rig.settle();
+    rig.screen.event(button(from, true));
+    rig.settle();
+    for step in 1..=5 {
+        rig.screen.event(Event::PointerMoved(from.lerp(to, step as f32 / 5.0)));
+        rig.settle();
+    }
+    rig.screen.event(button(to, false));
+    rig.settle();
+}
+
+#[test]
+fn a_story_is_planned_as_a_mind_map() {
+    let mut rig = Rig::new();
+    rig.start("Book", "Karoo");
+    rig.write("Dust.");
+    rig.click("Notes");
+    rig.click("+  Add a character");
+    rig.write("Thandi");
+    rig.click("Save");
+
+    rig.click("Plan");
+    rig.shot("d0-plan-new");
+    // Branches grow from the title, with the button or with Tab.
+    rig.click("Add to Karoo");
+    // Looking something up in another window does not end the typing.
+    for in_front in [false, true] {
+        rig.screen.input_mut().focused = in_front;
+        rig.screen.event(Event::WindowFocused(in_front));
+        rig.settle();
+    }
+    rig.write("The drought");
+    rig.shot("d1-plan-typing");
+    rig.key(Modifiers::NONE, Key::Tab);
+    rig.write("The borehole runs dry");
+    rig.key(Modifiers::NONE, Key::Enter);
+    // The window's title says Karoo as well.
+    rig.screen.get_all_by_label("Karoo").last().unwrap().click();
+    rig.settle();
+    rig.key(Modifiers::NONE, Key::Tab);
+    rig.write("Pieter comes home after eleven years away, with a secret he keeps badly");
+    rig.key(Modifiers::NONE, Key::Enter);
+    // A card left empty was never there.
+    rig.click("+  Idea");
+    rig.key(Modifiers::NONE, Key::Enter);
+
+    // Notes can be put on it, joined to an idea, and opened.
+    rig.click("+  From notes");
+    rig.shot("d2-plan-from-notes");
+    // The sidebar lists the note too; the menu is further right.
+    let found = rig.screen.get_all_by_label("Thandi");
+    found.max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap().click();
+    rig.settle();
+    let handle = rig.screen.get_by_label("Add to Thandi").rect().center();
+    let drought = rig.screen.get_by_label("The drought").rect().center();
+    drag(&mut rig, handle, drought);
+    rig.shot("d3-plan");
+    rig.click("Open note");
+    rig.shot("d4-plan-note");
+    rig.click("Save");
+
+    let plan = |rig: &mut Rig| -> toml::Table {
+        rig.key(CTRL, Key::S);
+        let text = std::fs::read_to_string(rig.folder("Karoo").join("plan.toml")).unwrap();
+        toml::from_str(&text).unwrap()
+    };
+    let size = |plan: &toml::Table| {
+        (plan["cards"].as_array().unwrap().len(), plan["links"].as_array().unwrap().len())
+    };
+    let made = plan(&mut rig);
+    assert_eq!(size(&made), (5, 4), "{made}");
+    assert!(made.to_string().contains("characters/New character.md"), "{made}");
+
+    // Moving, removing and undoing.
+    let at = rig.screen.get_by_label("The borehole runs dry").rect().center();
+    drag(&mut rig, at, at + vec2(0.0, 150.0));
+    let moved = rig.screen.get_by_label("The borehole runs dry").rect().center();
+    assert!((moved.y - at.y - 150.0).abs() < 8.0, "{at} {moved}");
+    rig.click("The drought");
+    rig.shot("d5-plan-chosen");
+    rig.key(Modifiers::NONE, Key::Delete);
+    assert_eq!(size(&plan(&mut rig)), (4, 1));
+    rig.key(CTRL, Key::Z);
+    assert_eq!(size(&plan(&mut rig)), (5, 4));
+    rig.key(CTRL, Key::Z);
+    let back = rig.screen.get_by_label("The borehole runs dry").rect().center();
+    assert!(back.distance(at) < 2.0, "{at} {back}");
+
+    // None of it reached the page, and typing does again afterwards.
+    rig.click("Back to writing");
+    rig.write(" Then rain.");
+    assert!(rig.manuscript("Karoo").ends_with("Dust. Then rain.\n"));
+
+    let mut rig = rig.restart();
+    rig.click("Karoo");
+    rig.key(Modifiers::NONE, Key::F2);
+    assert!(rig.has("The borehole runs dry") && rig.has("Add to Karoo"));
+    rig.click("The drought");
+    rig.key(CTRL, Key::Comma);
+    rig.click("Midnight");
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.shot("d6-plan-dark");
+}
+
+#[test]
+fn a_new_project_says_where_it_goes_and_the_folder_can_change() {
+    let mut rig = Rig::new();
+    rig.start("Book", "First");
+    rig.click("‹  Projects");
+    rig.click("New project");
+    rig.write("Karoo");
+    let folder = rig.folder("Karoo").display().to_string();
+    assert!(rig.has(&folder), "the whole path is there");
+    rig.shot("02b-new-project-folder");
+
+    // Another folder is chosen, and the first project comes along.
+    let other = rig.home.path().join("Stories");
+    rig.screen.state_mut().change_library(other.clone());
+    rig.settle();
+    assert!(rig.has("You have 1 project in"));
+    rig.shot("02c-move-projects");
+    rig.click("Move them too");
+    assert!(other.join("First").join("project.toml").exists());
+    assert!(!rig.folder("First").exists());
+    // What was typed is still there, and is saved in the new place.
+    assert!(rig.has(&other.join("Karoo").display().to_string()));
+    rig.click("Create");
+    assert!(other.join("Karoo").join("manuscript.md").exists());
+    let mut rig = rig.restart();
+    assert!(rig.has("First") && rig.has("Karoo"), "the choice is remembered");
+
+    // Or they stay behind, untouched.
+    let third = rig.home.path().join("Third");
+    rig.screen.state_mut().change_library(third);
+    rig.settle();
+    rig.click("Leave them there");
+    assert!(rig.has("Every story starts") && other.join("First").exists());
+    // A project is no place for other projects.
+    rig.screen.state_mut().change_library(other.join("First"));
+    rig.settle();
+    assert!(rig.has("belongs to a project"));
+}
+
+#[test]
 fn notes_keep_what_is_written_in_them() {
     let mut rig = Rig::new();
     rig.start("Book", "Farm");
@@ -388,7 +578,10 @@ fn notes_keep_what_is_written_in_them() {
     rig.key(Modifiers::NONE, Key::Tab);
     rig.write("Keeps the farm. Never says what she means.");
     rig.shot("40-notes");
-    rig.click("Close");
+    assert!(!rig.has("Close"));
+    rig.click("Save");
+    assert!(!rig.has("Delete") && rig.has("Thandi Mokoena"));
+    rig.shot("41-note-saved");
     let notes: Vec<String> = walk(&rig.folder("Farm"))
         .into_iter()
         .filter(|p| p.components().any(|c| c.as_os_str() == "notes"))
@@ -457,8 +650,15 @@ fn a_small_window_still_works() {
     rig.click("Done");
     rig.click("New project");
     rig.click("Book");
+    rig.shot("73b-small-new-project");
     rig.write("Small book");
     rig.click("Create");
-    rig.click("Formatting");
+    rig.shot("73c-small-greeting");
+    rig.click("Close");
+    rig.click("Formatting Guide");
     rig.shot("74-small-slides");
+    rig.click("Close");
+    rig.click("Plan");
+    rig.shot("75-small-plan");
+    rig.click("Back to writing");
 }
