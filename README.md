@@ -156,18 +156,3 @@ cargo test
 The tests in `crates/app/tests` click and type through the real application without opening a window. Set `STOEP_SHOTS` to a folder to get a picture of every screen.
 
 South African words the dictionary lacks go in `assets/dictionaries/en_ZA_extra.txt`.
-
-### Releasing a version
-
-Versions are `major.minor.patch`: raise the last number for fixes and the middle one for new features.
-
-1. Change `version` in `Cargo.toml`, and describe the changes under the same number in `CHANGELOG.md`.
-2. Run `cargo check`, which updates `Cargo.lock`. If any dependencies changed, also run `python tools/third_party_licences.py`.
-3. Commit, tag and push:
-   ```
-   git tag v0.2.0
-   git push origin main v0.2.0
-   ```
-4. GitHub tests it, builds it and drafts a release. Read the draft on the releases page, then publish it.
-
-The compiler and libraries are pinned in `.github/workflows/build.yml` and `Cargo.lock`, so building the same tag again gives the same program, until GitHub updates the Microsoft linker on its Windows machines.

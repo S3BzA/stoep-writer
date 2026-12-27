@@ -1,5 +1,13 @@
 # Checks every push to main. A version tag such as v0.1.0 also builds the
 # program and drafts a release with it, to be published by hand.
+#
+# To release a version:
+# 1. Change `version` in Cargo.toml, and describe it under the same number in
+#    CHANGELOG.md, which becomes the text of the release.
+# 2. Run `cargo check`, which updates Cargo.lock. If any dependencies changed,
+#    also run `python tools/third_party_licences.py`.
+# 3. Commit, then `git tag v0.2.0` and `git push origin main v0.2.0`.
+# 4. Read the draft on the releases page, and publish it.
 name: Build
 
 on:
