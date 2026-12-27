@@ -52,7 +52,13 @@ pub fn title(text: &str, size: f32) -> RichText {
 }
 
 /// A centred dialog. Returns true when the writer clicks away or presses Esc.
-pub fn dialog(ctx: &Context, id: &str, heading: &str, width: f32, body: impl FnOnce(&mut Ui)) -> bool {
+pub fn dialog(
+    ctx: &Context,
+    id: &str,
+    heading: &str,
+    width: f32,
+    body: impl FnOnce(&mut Ui),
+) -> bool {
     egui::Modal::new(Id::unique(id))
         .backdrop_color(Color32::from_black_alpha(70))
         .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(22))

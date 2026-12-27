@@ -120,7 +120,11 @@ fn word() {
             text_of(name, xml);
         }
         let text = text_of("document", &files["word/document.xml"]);
-        for piece in doc.blocks.iter().flat_map(|b| b.display_text().lines().map(str::to_owned).collect::<Vec<_>>()) {
+        for piece in doc
+            .blocks
+            .iter()
+            .flat_map(|b| b.display_text().lines().map(str::to_owned).collect::<Vec<_>>())
+        {
             assert!(text.contains(&piece), "{piece}");
         }
     }
@@ -178,7 +182,6 @@ fn epub() {
     listed.sort();
     present.sort();
     assert_eq!(listed, present);
-   
 }
 
 #[test]

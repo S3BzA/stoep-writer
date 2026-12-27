@@ -118,7 +118,7 @@ impl Library {
                 Some(Entry { dir, meta, modified })
             })
             .collect();
-        entries.sort_by(|a, b| b.modified.cmp(&a.modified));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
         entries
     }
 
@@ -126,13 +126,8 @@ impl Library {
         let dir = unused(&self.root, &safe_name(&meta.title), "");
         fs::create_dir_all(&dir)
             .with_context(|| format!("could not create the folder {}", dir.display()))?;
-        let mut project = Project {
-            dir,
-            meta,
-            notes: Vec::new(),
-            progress: Progress::default(),
-            on_disk: None,
-        };
+        let mut project =
+            Project { dir, meta, notes: Vec::new(), progress: Progress::default(), on_disk: None };
         project.save_meta()?;
         project.save_document(&Document::new(project.meta.medium))?;
         Ok(project)
@@ -245,10 +240,7 @@ impl Progress {
     pub fn streak(&self, goal: usize, today: NaiveDate) -> usize {
         let met = |day: &NaiveDate| self.on(*day) >= goal.max(1);
         let start = if met(&today) { 0 } else { 1 };
-        (start..)
-            .map_while(|n| today.checked_sub_days(Days::new(n)))
-            .take_while(met)
-            .count()
+        (start..).map_while(|n| today.checked_sub_days(Days::new(n))).take_while(met).count()
     }
 }
 
@@ -325,7 +317,8 @@ impl Project {
             let current = fs::read_to_string(&path).ok();
             if current != self.on_disk && current.as_ref() != Some(&text) {
                 let extension = path.extension().unwrap_or_default().to_string_lossy();
-                let copy = unused(&self.dir, "manuscript (other version)", &format!(".{extension}"));
+                let copy =
+                    unused(&self.dir, "manuscript (other version)", &format!(".{extension}"));
                 fs::copy(&path, &copy).context("could not keep the other version")?;
                 result = Saved::KeptOther(copy);
             }
@@ -362,7 +355,8 @@ impl Project {
     }
 
     pub fn delete_note(&mut self, at: usize) -> Result<()> {
-        trash::delete(&self.notes[at].path).context("could not move the note to the recycle bin")?;
+        trash::delete(&self.notes[at].path)
+            .context("could not move the note to the recycle bin")?;
         self.notes.remove(at);
         Ok(())
     }

@@ -1,6 +1,6 @@
 //! An open project: the page, with the outline and notes around it.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use anyhow::Result;
 use chrono::Days;
@@ -353,7 +353,9 @@ impl Workspace {
             self.canvas.reveal(true);
         }
         // Esc first closes what is open on top, then leaves focus mode.
-        let busy = self.details || self.exporting || common.preferences_open
+        let busy = self.details
+            || self.exporting
+            || common.preferences_open
             || egui::Popup::is_any_open(ctx);
         if !busy && ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.find.take().is_some() {
@@ -369,7 +371,8 @@ impl Workspace {
         let mut leave = false;
         ui.horizontal(|ui| {
             leave = quiet(ui, "‹  Projects").clicked();
-            let toggle = quiet(ui, if common.settings.sidebar { "Hide sidebar" } else { "Show sidebar" });
+            let toggle =
+                quiet(ui, if common.settings.sidebar { "Hide sidebar" } else { "Show sidebar" });
             if toggle.clicked() {
                 common.settings.sidebar = !common.settings.sidebar;
             }
@@ -400,8 +403,12 @@ impl Workspace {
 
     fn status(&mut self, ui: &mut Ui, common: &mut Common) {
         ui.horizontal(|ui| {
-            ui.style_mut().text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(12.5));
-            ui.style_mut().text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(12.5));
+            ui.style_mut()
+                .text_styles
+                .insert(egui::TextStyle::Button, egui::FontId::proportional(12.5));
+            ui.style_mut()
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(12.5));
             let kind = self.editor.kind();
             let menu = quiet_menu(ui, kind.label(), |ui| {
                 for (i, k) in self.medium().kinds().iter().enumerate() {
@@ -581,7 +588,8 @@ impl Workspace {
                 && *held != item.block
             {
                 // Dropping on the lower half puts it after this one.
-                let below = ui.input(|input| input.pointer.interact_pos())
+                let below = ui
+                    .input(|input| input.pointer.interact_pos())
                     .is_some_and(|at| at.y > response.rect.center().y);
                 let y = if below { response.rect.bottom() } else { response.rect.top() };
                 ui.painter().hline(response.rect.x_range(), y, Stroke::new(2.0, p.accent));
@@ -620,7 +628,9 @@ impl Workspace {
         if quiet(ui, RichText::new(label).color(p.accent)).clicked() {
             let chapters = self.outline.iter().filter(|o| o.level == 0).count();
             match self.medium() {
-                Medium::Novel => self.editor.add_section(&format!("Chapter {}", ordinal(chapters + 1))),
+                Medium::Novel => {
+                    self.editor.add_section(&format!("Chapter {}", ordinal(chapters + 1)))
+                }
                 Medium::Screenplay => self.editor.add_section(""),
             }
             self.canvas.reveal(true);
@@ -649,7 +659,8 @@ impl Workspace {
                     open = Some(i);
                 }
             }
-            let label = RichText::new(format!("+  Add a {}", kind.singular())).size(12.5).color(p.accent);
+            let label =
+                RichText::new(format!("+  Add a {}", kind.singular())).size(12.5).color(p.accent);
             if quiet(ui, label).clicked() {
                 add = Some(kind);
             }
@@ -949,7 +960,8 @@ impl Workspace {
                 close = true;
                 match self.export(format, &path) {
                     Ok(()) => {
-                        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        let file =
+                            path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                         common.say_file(format!("Exported {file}"), path);
                     }
                     Err(e) => common.fail(format!("Could not export: {e:#}")),
@@ -962,7 +974,7 @@ impl Workspace {
         }
     }
 
-    fn export(&self, format: Format, path: &PathBuf) -> Result<()> {
+    fn export(&self, format: Format, path: &Path) -> Result<()> {
         let bytes = export(format, self.editor.doc(), self.sheet.config(), &self.project.meta)?;
         write_atomic(path, &bytes)
     }
@@ -986,8 +998,25 @@ fn config(project: &Project, common: &mut Common) -> Config {
 /// Chapter One, Chapter Two… and figures once words get unwieldy.
 fn ordinal(n: usize) -> String {
     const ONES: [&str; 20] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen",
+        "Zero",
+        "One",
+        "Two",
+        "Three",
+        "Four",
+        "Five",
+        "Six",
+        "Seven",
+        "Eight",
+        "Nine",
+        "Ten",
+        "Eleven",
+        "Twelve",
+        "Thirteen",
+        "Fourteen",
+        "Fifteen",
+        "Sixteen",
+        "Seventeen",
+        "Eighteen",
         "Nineteen",
     ];
     const TENS: [&str; 10] =

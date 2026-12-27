@@ -24,8 +24,11 @@ fn paragraph(block: &Block) -> String {
                 .filter(|(s, _)| style.has(*s))
                 .map(|(_, name)| name)
                 .collect();
-        let style =
-            if names.is_empty() { String::new() } else { format!(" Style=\"{}\"", names.join("+")) };
+        let style = if names.is_empty() {
+            String::new()
+        } else {
+            format!(" Style=\"{}\"", names.join("+"))
+        };
         out.push_str(&format!("      <Text{style}>{}</Text>\n", xml(s)));
     };
     let is_paren = block.kind == BlockKind::Parenthetical;

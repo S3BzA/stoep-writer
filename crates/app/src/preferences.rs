@@ -1,8 +1,8 @@
 //! Preferences. Every change shows at once behind the window.
 
 use eframe::egui::{
-    self, Align2, Context, CornerRadius, FontId, Id, RichText, Sense, Slider, Stroke,
-    StrokeKind, Ui, WidgetInfo, Role, vec2,
+    self, Align2, Context, CornerRadius, FontId, Id, Margin, RichText, Role, Sense, Slider, Stroke,
+    StrokeKind, Ui, WidgetInfo, vec2,
 };
 use scrypted_core::fonts::{BOOK_FONT, SCRIPT_FONT};
 use scrypted_core::model::Medium;
@@ -24,13 +24,17 @@ pub fn show(ctx: &Context, common: &mut Common, medium: Option<Medium>) {
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 // Leaves room for the scroll bar.
-                ui.set_width(430.0);
-                ui.set_max_width(430.0);
-                appearance(ui, &mut common.settings);
-                fonts(ui, common, medium);
-                writing(ui, &mut common.settings);
-                proofing(ui, &mut common.settings);
-                files(ui, common);
+                egui::Frame::new().inner_margin(Margin { right: 14, ..Margin::ZERO }).show(
+                    ui,
+                    |ui| {
+                        ui.set_width(430.0);
+                        appearance(ui, &mut common.settings);
+                        fonts(ui, common, medium);
+                        writing(ui, &mut common.settings);
+                        proofing(ui, &mut common.settings);
+                        files(ui, common);
+                    },
+                );
             });
         });
     let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ctx);
@@ -67,9 +71,8 @@ fn tones<T: Tone>(ui: &mut Ui, value: &mut T) {
             let size = vec2(ui.available_width(), 62.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let on = *value == tone;
-            response.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, true, on, tone.label())
-            });
+            response
+                .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, tone.label()));
             let accent = ui.visuals().hyperlink_color;
             let edge = if on || response.has_focus() { accent } else { p.line };
             let width = if on { 2.0 } else { 1.0 };
@@ -82,7 +85,13 @@ fn tones<T: Tone>(ui: &mut Ui, value: &mut T) {
                 StrokeKind::Inside,
             );
             let at = rect.center();
-            painter.text(at - vec2(0.0, 8.0), Align2::CENTER_CENTER, tone.label(), serif(17.0), p.ink);
+            painter.text(
+                at - vec2(0.0, 8.0),
+                Align2::CENTER_CENTER,
+                tone.label(),
+                serif(17.0),
+                p.ink,
+            );
             let small = FontId::proportional(12.0);
             painter.text(at + vec2(0.0, 14.0), Align2::CENTER_CENTER, tone.hint(), small, p.faint);
             if response.clicked() {
@@ -108,7 +117,13 @@ fn fonts(ui: &mut Ui, common: &mut Common, medium: Option<Medium>) {
             Medium::Screenplay => &mut settings.script_size,
         };
         row(ui, label, |ui| {
-            ui.add(egui::DragValue::new(size).range(8.0..=24.0).speed(0.1).max_decimals(1).suffix(" pt"));
+            ui.add(
+                egui::DragValue::new(size)
+                    .range(8.0..=24.0)
+                    .speed(0.1)
+                    .max_decimals(1)
+                    .suffix(" pt"),
+            );
             font_menu(ui, which, &families, &mut chosen);
         });
         if chosen != before {
@@ -153,8 +168,7 @@ fn font_menu(ui: &mut Ui, medium: Medium, families: &[String], chosen: &mut Stri
         .height(320.0)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            let mut search: String =
-                ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
+            let mut search: String = ui.data_mut(|d| d.get_temp(search_id)).unwrap_or_default();
             let edit = ui.add(egui::TextEdit::singleline(&mut search).hint_text("Find a font"));
             if ui.memory(|m| m.focused().is_none()) {
                 edit.request_focus();
@@ -176,7 +190,9 @@ fn writing(ui: &mut Ui, settings: &mut Settings) {
     row(ui, "Page size on screen", |ui| {
         let slider = Slider::new(&mut settings.zoom, 0.5..=3.0)
             .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
-            .custom_parser(|s| s.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0));
+            .custom_parser(|s| {
+                s.trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)
+            });
         ui.add(slider);
     });
     row(ui, "Words to write each day", |ui| {
@@ -198,7 +214,8 @@ fn proofing(ui: &mut Ui, settings: &mut Settings) {
             let mut forget = None;
             ui.horizontal_wrapped(|ui| {
                 for (i, word) in settings.dictionary.iter().enumerate() {
-                    if ui.button(format!("{word}  ×")).on_hover_text("Forget this word").clicked() {
+                    if ui.button(format!("{word}  ×")).on_hover_text("Forget this word").clicked()
+                    {
                         forget = Some(i);
                     }
                 }
@@ -220,7 +237,8 @@ fn files(ui: &mut Ui, common: &mut Common) {
             && let Some(folder) = rfd::FileDialog::new().set_directory(&root).pick_folder()
         {
             common.settings.library = Some(folder);
-            common.say("Projects already in the old folder stay there. Move them to see them here.");
+            common
+                .say("Projects already in the old folder stay there. Move them to see them here.");
         }
         if common.settings.library.is_some() && quiet(ui, "Use the usual place").clicked() {
             common.settings.library = None;

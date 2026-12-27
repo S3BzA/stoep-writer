@@ -10,7 +10,15 @@ use crate::model::{Block, BlockKind, Document, Medium};
 const DIALOGUE_NOTE: &str = "[[scrypted:dialogue]]";
 
 const TITLE_KEYS: [&str; 10] = [
-    "title", "credit", "author", "authors", "source", "notes", "draft date", "date", "contact",
+    "title",
+    "credit",
+    "author",
+    "authors",
+    "source",
+    "notes",
+    "draft date",
+    "date",
+    "contact",
     "copyright",
 ];
 
@@ -91,11 +99,13 @@ fn write_body(blocks: &[Block]) -> String {
             Parenthetical => format!("({})", one_line()),
             Dialogue => keep_blank_lines(&inline)
                 .split('\n')
-                .map(|l| if l.trim_start().starts_with('(') || l.starts_with("[[") {
-                    let indent = l.len() - l.trim_start().len();
-                    format!("{}\\{}", &l[..indent], &l[indent..])
-                } else {
-                    l.to_owned()
+                .map(|l| {
+                    if l.trim_start().starts_with('(') || l.starts_with("[[") {
+                        let indent = l.len() - l.trim_start().len();
+                        format!("{}\\{}", &l[..indent], &l[indent..])
+                    } else {
+                        l.to_owned()
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -327,7 +337,8 @@ mod tests {
                 })
                 .filter(|b| !b.is_blank())
                 .collect();
-            let text = write(&Document { medium: Medium::Screenplay, blocks: blocks.clone() }, &TITLE);
+            let text =
+                write(&Document { medium: Medium::Screenplay, blocks: blocks.clone() }, &TITLE);
             assert_eq!(parse(&text), blocks, "{text}");
         }
     }

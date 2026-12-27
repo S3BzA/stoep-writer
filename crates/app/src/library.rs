@@ -3,8 +3,8 @@
 use std::time::{Duration, SystemTime};
 
 use eframe::egui::{
-    self, Align2, CornerRadius, Margin, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, Role, pos2, vec2,
+    self, Align2, CornerRadius, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use scrypted_core::layout::{BookFormat, Paper};
 use scrypted_core::model::Medium;
@@ -37,9 +37,9 @@ impl LibraryScreen {
         let mut go = None;
         let p = common.palette;
         let margin = Margin::symmetric(48, 36);
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(p.desk).inner_margin(margin)).show(
-            ui,
-            |ui| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.desk).inner_margin(margin))
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(title("Scrypted", 34.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -66,8 +66,7 @@ impl LibraryScreen {
                 } else {
                     go = self.cards(ui, common);
                 }
-            },
-        );
+            });
         if let Some(meta) = self.new_project(ui.ctx(), common) {
             go = Some(Go::Create(meta));
         }
@@ -232,12 +231,23 @@ pub fn page_choices(ui: &mut Ui, meta: &mut Meta) -> bool {
 
 fn medium_choice(ui: &mut Ui, common: &Common, on: bool, name: &str, about: &str) -> bool {
     let p = &common.palette;
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 74.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 74.0), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
-    let fill = if on { p.selection } else if response.hovered() { p.hover } else { p.page };
+    let fill = if on {
+        p.selection
+    } else if response.hovered() {
+        p.hover
+    } else {
+        p.page
+    };
     let edge = if on || response.has_focus() { p.accent } else { p.line };
-    ui.painter().rect(rect, CornerRadius::same(8), fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(8),
+        fill,
+        Stroke::new(1.0, edge),
+        StrokeKind::Inside,
+    );
     let at = rect.center();
     ui.painter().text(at - vec2(0.0, 9.0), Align2::CENTER_CENTER, name, serif(20.0), p.ink);
     let small = egui::FontId::proportional(12.0);

@@ -5,6 +5,7 @@ members = ["crates/core", "crates/app"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 
 # Dictionary parsing, grammar and text shaping are painfully slow unoptimised,
 # so dependencies are optimised even in development builds.

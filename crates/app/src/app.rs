@@ -35,10 +35,7 @@ impl Places {
         let documents = directories::UserDirs::new()
             .and_then(|d| d.document_dir().map(ToOwned::to_owned))
             .unwrap_or_else(|| settings.clone());
-        Self {
-            settings: settings.join("preferences.toml"),
-            library: documents.join("Scrypted"),
-        }
+        Self { settings: settings.join("preferences.toml"), library: documents.join("Scrypted") }
     }
 
     pub fn inside(home: PathBuf) -> Self {
@@ -113,7 +110,7 @@ impl Common {
 }
 
 enum Screen {
-    Library(LibraryScreen),
+    Library(Box<LibraryScreen>),
     Workspace(Box<Workspace>),
 }
 
@@ -143,7 +140,7 @@ impl App {
             .find_map(|name| fonts.load(name));
         let palette = settings.palette(false);
         Self {
-            screen: Screen::Library(LibraryScreen::new(&library)),
+            screen: Screen::Library(Box::new(LibraryScreen::new(&library))),
             common: Common {
                 settings: settings.clone(),
                 places,
@@ -222,7 +219,7 @@ impl App {
             if let Screen::Library(_) = self.screen
                 && self.common.library_moved()
             {
-                self.screen = Screen::Library(LibraryScreen::new(&self.common.library));
+                self.screen = Screen::Library(Box::new(LibraryScreen::new(&self.common.library)));
             }
         }
         if self.common.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
@@ -239,7 +236,7 @@ impl App {
         self.common.set_focus(ctx, false);
         self.common.toast = None;
         self.common.library_moved();
-        self.screen = Screen::Library(LibraryScreen::new(&self.common.library));
+        self.screen = Screen::Library(Box::new(LibraryScreen::new(&self.common.library)));
     }
 
     /// Applies the theme and fonts whenever they change.
@@ -267,7 +264,8 @@ impl App {
 
     /// Never lets the window close over work that could not be saved.
     fn closing(&mut self, ctx: &Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.close_anyway
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.close_anyway
             && let Screen::Workspace(workspace) = &mut self.screen
             && let Err(e) = workspace.save()
         {

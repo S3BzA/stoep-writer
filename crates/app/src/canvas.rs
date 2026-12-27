@@ -2,8 +2,8 @@
 
 use eframe::egui::{
     self, Align, Color32, CornerRadius, CursorIcon, Event, EventFilter, Id, ImeEvent, Key,
-    Modifiers, Painter, Pos2, Rect, Response, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo, Role, pos2, text::LayoutJob, text::TextFormat, vec2,
+    Modifiers, Painter, Pos2, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind,
+    Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, text::TextFormat, vec2,
 };
 use scrypted_core::editor::{Editor, Match, Pos};
 use scrypted_core::layout::{Config, Engine, Layout};
@@ -206,9 +206,12 @@ impl Canvas {
                     scale,
                     page,
                 };
-                let response =
-                    ui.interact(rect, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::Text);
-                response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, "Manuscript"));
+                let response = ui
+                    .interact(rect, id, Sense::click_and_drag())
+                    .on_hover_cursor(CursorIcon::Text);
+                response.widget_info(|| {
+                    WidgetInfo::labeled(Role::MultilineTextInput, true, "Manuscript")
+                });
                 self.pointer(ui, &response, editor, sheet, &frame, view, &mut asks);
 
                 let layout = sheet.fresh(editor);
@@ -266,12 +269,14 @@ impl Canvas {
         view: &View,
         asks: &mut Vec<Ask>,
     ) {
-        let events = ui.input(|i| i.filtered_events(&EventFilter {
-            tab: true,
-            horizontal_arrows: true,
-            vertical_arrows: true,
-            escape: true,
-        }));
+        let events = ui.input(|i| {
+            i.filtered_events(&EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+            })
+        });
         for event in events {
             match event {
                 Event::Text(text) | Event::Ime(ImeEvent::Commit(text)) => {
@@ -603,8 +608,10 @@ impl Canvas {
                     }
                 }
                 let (a, b) = editor.sel.range();
-                let (from, to) =
-                    (Pos::new(placed.block, line.range.start), Pos::new(placed.block, line.range.end));
+                let (from, to) = (
+                    Pos::new(placed.block, line.range.start),
+                    Pos::new(placed.block, line.range.end),
+                );
                 if a != b && a <= to && b > from {
                     let start = if a > from { a.offset } else { line.range.start };
                     let end = if b < to { b.offset } else { line.range.end };
@@ -638,8 +645,7 @@ impl Canvas {
                 let Some(proofer) = view.proofer else { continue };
                 let block = &editor.doc().blocks[placed.block];
                 for issue in proofer.issues(block) {
-                    let overlaps =
-                        issue.start < line.range.end && issue.end > line.range.start;
+                    let overlaps = issue.start < line.range.end && issue.end > line.range.start;
                     // Do not call a word wrong while it is still being typed.
                     let being_typed = focused
                         && editor.sel.is_empty()

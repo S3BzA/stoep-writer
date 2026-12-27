@@ -128,8 +128,7 @@ impl Speller {
             return true;
         }
         // well-loved, Cape-to-Cairo
-        text.contains('-')
-            && text.split('-').all(|p| p.chars().count() < 2 || self.knows(p, names))
+        text.contains('-') && text.split('-').all(|p| p.chars().count() < 2 || self.knows(p, names))
     }
 
     /// `names` holds the lowercase words to accept besides the dictionary's.
@@ -481,7 +480,10 @@ mod tests {
 
     #[test]
     fn names_and_clipped_words_are_left_alone() {
-        assert_eq!(misspelt("Mokoena’s dog, Thandi said, was walkin’ on the 3rd."), Vec::<String>::new());
+        assert_eq!(
+            misspelt("Mokoena’s dog, Thandi said, was walkin’ on the 3rd."),
+            Vec::<String>::new()
+        );
         assert_eq!(misspelt("teh dog’s bakkie"), ["teh"]);
     }
 

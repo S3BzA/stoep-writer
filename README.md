@@ -1,0 +1,83 @@
+# Scrypted
+
+A quiet place to write novels and screenplays. You write; Scrypted sets the page.
+
+It is a native desktop application written in Rust, with South African English spelling and grammar built in. Nothing you write leaves your computer.
+
+## What it does
+
+- **Real pages for both kinds of work.** Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Books appear as a standard manuscript or as a paperback.
+- **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, `CUT TO:` moves to the right, and a blank line in a book becomes a scene break. Quotes curl and `--` becomes a dash.
+- **Many projects.** Each has its own card, notes, daily progress and word target.
+- **Outline.** Jump between chapters or scenes, and drag them into a new order.
+- **Characters, places and notes** beside the page. Character names complete themselves in scripts and are never marked as misspelt.
+- **Focus mode** hides everything but the page and fades all but the current paragraph.
+- **Exports** to PDF, Word and either Final Draft (scripts) or EPUB (books).
+- **Six colour schemes**: Old paper, Linen and Mist; Warm black, Charcoal and Midnight.
+- **Any installed font**, with Courier Prime for scripts and EB Garamond for books to start with.
+
+## Running it
+
+You need [Rust](https://rustup.rs) 1.95 or later. On Windows you also need the "Desktop development with C++" part of the Visual Studio Build Tools.
+
+```
+cargo run --release -p scrypted
+```
+
+The finished program is `target/release/scrypted.exe`. It needs no other files, so you can move it anywhere.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| Tab, Enter | Move between screenplay elements |
+| Ctrl+1 to Ctrl+6 | Set what the paragraph is |
+| Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline |
+| Shift+Enter | New line within a paragraph |
+| Ctrl+F, Ctrl+H | Find, replace |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+E | Export |
+| Ctrl+\ | Show or hide the sidebar |
+| Ctrl+, | Preferences |
+| Ctrl++, Ctrl+-, Ctrl+0 | Page size on screen |
+| F11, Esc | Enter, leave focus mode |
+
+Right-click an underlined word for suggestions, and right-click a project for more options.
+
+## Where your work lives
+
+Projects are ordinary folders in `Documents/Scrypted`, or wherever you choose in the preferences:
+
+```
+The Long Dry/
+  manuscript.md         the text: Markdown for books, Fountain for scripts
+  project.toml          title page, page format, word target
+  progress.toml         words written per day
+  notes/                one Markdown file for each note
+```
+
+Work is saved a moment after you stop typing. If another program changes a manuscript while it is open here, Scrypted keeps both versions. Deleted projects and notes go to the recycle bin.
+
+Set the environment variable `SCRYPTED_HOME` to keep preferences and projects together in one folder, for example on a memory stick.
+
+## Working on it
+
+| Part | Holds |
+| --- | --- |
+| `crates/core` | Text model, editing, page layout, proofreading, files and exports. Knows nothing about windows. |
+| `crates/app` | The interface, drawn with [egui](https://github.com/emilk/egui). |
+| `assets` | Bundled fonts and dictionary. |
+
+```
+cargo test
+```
+
+The tests in `crates/app/tests` click and type through the real application without opening a window. Set `SCRYPTED_SHOTS` to a folder to get a picture of every screen.
+
+South African words the dictionary lacks go in `assets/dictionaries/en_ZA_extra.txt`.
+
+## Credits
+
+- [Courier Prime](https://quoteunquoteapps.com/courierprime/) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12), both under the SIL Open Font License.
+- The South African English dictionary from [LibreOffice](https://github.com/LibreOffice/dictionaries/tree/master/en), under the LGPL. See its README in `assets/dictionaries`.
+- Grammar checking by [Harper](https://writewithharper.com), under the Apache License 2.0.

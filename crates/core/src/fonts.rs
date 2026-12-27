@@ -51,12 +51,7 @@ impl FontSet {
         Some(Self {
             name: name.to_owned(),
             faces,
-            shapers: [
-                shaper(faces[0])?,
-                shaper(faces[1])?,
-                shaper(faces[2])?,
-                shaper(faces[3])?,
-            ],
+            shapers: [shaper(faces[0])?, shaper(faces[1])?, shaper(faces[2])?, shaper(faces[3])?],
             measured: Mutex::default(),
         })
     }
@@ -181,7 +176,8 @@ impl Catalogue {
         // only when the writer picks it.
         let mut bytes: HashMap<fontdb::ID, FaceData> = HashMap::new();
         let mut face = |weight, style| {
-            let query = Query { families: &[Family::Name(name)], weight, style, ..Query::default() };
+            let query =
+                Query { families: &[Family::Name(name)], weight, style, ..Query::default() };
             let id = db.query(&query)?;
             if let Some(found) = bytes.get(&id) {
                 return Some(*found);

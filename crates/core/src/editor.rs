@@ -656,7 +656,8 @@ impl Editor {
             return;
         }
         let (a, b) = self.sel.range();
-        let all = self.selected().iter().all(|block| block.chars().iter().all(|c| c.style.has(style)));
+        let all =
+            self.selected().iter().all(|block| block.chars().iter().all(|c| c.style.has(style)));
         let mut new = self.doc.blocks[a.block..=b.block].to_vec();
         for (i, block) in new.iter_mut().enumerate() {
             let from = if i == 0 { a.offset } else { 0 };

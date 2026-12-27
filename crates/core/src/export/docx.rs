@@ -182,32 +182,66 @@ fn styles(config: &Config) -> String {
             let (gap, tight) = (spaced(line), spaced(0));
             let keep = "<w:keepNext/>";
             style("Normal", "Normal", &tight, "");
-            style("SceneHeading", "Scene Heading", &format!("{keep}{gap}<w:outlineLvl w:val=\"0\"/>"), "");
+            style(
+                "SceneHeading",
+                "Scene Heading",
+                &format!("{keep}{gap}<w:outlineLvl w:val=\"0\"/>"),
+                "",
+            );
             style("Action", "Action", &gap, "");
             style("Character", "Character", &format!("{keep}{gap}<w:ind w:left=\"3168\"/>"), "");
             style(
                 "Parenthetical",
                 "Parenthetical",
-                &format!("{keep}{tight}<w:ind w:left=\"2304\" w:right=\"2880\" w:hanging=\"144\"/>"),
+                &format!(
+                    "{keep}{tight}<w:ind w:left=\"2304\" w:right=\"2880\" w:hanging=\"144\"/>"
+                ),
                 "",
             );
-            style("Dialogue", "Dialogue", &format!("{tight}<w:ind w:left=\"1440\" w:right=\"2160\"/>"), "");
+            style(
+                "Dialogue",
+                "Dialogue",
+                &format!("{tight}<w:ind w:left=\"1440\" w:right=\"2160\"/>"),
+                "",
+            );
             style("Transition", "Transition", &format!("{gap}<w:jc w:val=\"right\"/>"), "");
-            style("Title", "Title", "<w:spacing w:before=\"4800\" w:after=\"480\"/><w:jc w:val=\"center\"/>", "");
-            style("Subtitle", "Subtitle", "<w:spacing w:before=\"0\" w:after=\"240\"/><w:jc w:val=\"center\"/>", "");
+            style(
+                "Title",
+                "Title",
+                "<w:spacing w:before=\"4800\" w:after=\"480\"/><w:jc w:val=\"center\"/>",
+                "",
+            );
+            style(
+                "Subtitle",
+                "Subtitle",
+                "<w:spacing w:before=\"0\" w:after=\"240\"/><w:jc w:val=\"center\"/>",
+                "",
+            );
             style("Contact", "Contact", &tight, "");
             // Pushes the details towards the foot of the page.
             style("ContactTop", "Contact Top", &spaced(5400), "");
         }
         Medium::Novel => {
             let line = (config.spacing * 240.0).round() as u32;
-            let spacing = format!("<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{line}\" w:lineRule=\"auto\"/>");
+            let spacing = format!(
+                "<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{line}\" w:lineRule=\"auto\"/>"
+            );
             let chapter = (config.font_size * 1.4 * 2.0).round() as u32;
             style("Normal", "Normal", "<w:widowControl/>", "");
             style("BodyText", "Body Text", &format!("{spacing}<w:ind w:firstLine=\"720\"/>"), "");
             style("FirstParagraph", "First Paragraph", &spacing, "");
-            style("Quote", "Quote", &format!("{spacing}<w:ind w:left=\"720\" w:right=\"720\"/>"), "");
-            style("SceneBreak", "Scene Break", &format!("<w:keepNext/>{spacing}<w:jc w:val=\"center\"/>"), "");
+            style(
+                "Quote",
+                "Quote",
+                &format!("{spacing}<w:ind w:left=\"720\" w:right=\"720\"/>"),
+                "",
+            );
+            style(
+                "SceneBreak",
+                "Scene Break",
+                &format!("<w:keepNext/>{spacing}<w:jc w:val=\"center\"/>"),
+                "",
+            );
             style(
                 "Heading1",
                 "heading 1",
@@ -221,8 +255,18 @@ fn styles(config: &Config) -> String {
                 "<w:keepNext/><w:spacing w:before=\"480\" w:after=\"120\"/><w:outlineLvl w:val=\"1\"/>",
                 "<w:i/>",
             );
-            style("Title", "Title", "<w:spacing w:before=\"4000\" w:after=\"480\"/><w:jc w:val=\"center\"/>", "");
-            style("Subtitle", "Subtitle", "<w:spacing w:before=\"0\" w:after=\"240\"/><w:jc w:val=\"center\"/>", "");
+            style(
+                "Title",
+                "Title",
+                "<w:spacing w:before=\"4000\" w:after=\"480\"/><w:jc w:val=\"center\"/>",
+                "",
+            );
+            style(
+                "Subtitle",
+                "Subtitle",
+                "<w:spacing w:before=\"0\" w:after=\"240\"/><w:jc w:val=\"center\"/>",
+                "",
+            );
             style("Contact", "Contact", "", "");
         }
     }
@@ -298,8 +342,7 @@ fn embedded(doc: &Document, config: &Config) -> Vec<usize> {
 
 /// Word wants the first 32 bytes of an embedded font mixed with its key.
 fn scramble(font: &[u8], key: &str) -> Vec<u8> {
-    let digits: Vec<u8> =
-        key.chars().filter_map(|c| c.to_digit(16)).map(|d| d as u8).collect();
+    let digits: Vec<u8> = key.chars().filter_map(|c| c.to_digit(16)).map(|d| d as u8).collect();
     let key: Vec<u8> = digits.chunks(2).map(|d| d[0] << 4 | d[1]).rev().collect();
     let mut out = font.to_vec();
     for (i, byte) in out.iter_mut().take(32).enumerate() {

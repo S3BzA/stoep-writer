@@ -222,7 +222,8 @@ pub fn apply(ctx: &Context, p: &Palette) {
     v.popup_shadow = Shadow { offset: [0, 3], blur: 12, ..shadow };
     v.menu_corner_radius = CornerRadius::same(8);
     v.extreme_bg_color = if p.dark { p.desk } else { p.page };
-    v.text_edit_bg_color = Some(if p.dark { p.desk } else { Color32::WHITE.lerp_to_gamma(p.page, 0.6) });
+    v.text_edit_bg_color =
+        Some(if p.dark { p.desk } else { Color32::WHITE.lerp_to_gamma(p.page, 0.6) });
     v.faint_bg_color = p.hover;
     v.hyperlink_color = p.accent;
     v.selection.bg_fill = p.selection;
@@ -233,7 +234,8 @@ pub fn apply(ctx: &Context, p: &Palette) {
     v.text_cursor.stroke = Stroke::new(1.5, p.accent);
 
     let w = &mut v.widgets;
-    for state in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open]
+    for state in
+        [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open]
     {
         state.corner_radius = radius;
         state.fg_stroke = Stroke::new(1.0, p.ink);

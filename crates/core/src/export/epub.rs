@@ -30,12 +30,11 @@ struct Chapter {
 fn inline(block: &Block) -> String {
     let mut out = String::new();
     for (text, style) in styled_runs(block.chars()) {
-        let tags: Vec<&str> =
-            [(Style::BOLD, "b"), (Style::ITALIC, "i"), (Style::UNDERLINE, "u")]
-                .into_iter()
-                .filter(|(bit, _)| style.has(*bit))
-                .map(|(_, tag)| tag)
-                .collect();
+        let tags: Vec<&str> = [(Style::BOLD, "b"), (Style::ITALIC, "i"), (Style::UNDERLINE, "u")]
+            .into_iter()
+            .filter(|(bit, _)| style.has(*bit))
+            .map(|(_, tag)| tag)
+            .collect();
         for tag in &tags {
             out.push_str(&format!("<{tag}>"));
         }

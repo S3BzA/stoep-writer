@@ -515,8 +515,7 @@ fn lay_block(block: &Block, config: &Config, first: bool, contd: bool) -> BlockL
             Align::Right => x += free,
             Align::Centre => x += free / 2.0,
             Align::Justify => {
-                let gaps =
-                    chars[range.start..shown].iter().filter(|c| c.c.is_whitespace()).count();
+                let gaps = chars[range.start..shown].iter().filter(|c| c.c.is_whitespace()).count();
                 let ends_here = n == last || chars[range.end - 1].c == '\n';
                 if !ends_here && gaps > 0 {
                     stretch = free / gaps as f32;
@@ -1007,7 +1006,10 @@ mod tests {
                 let hit = layout.hit(caret.page, caret.x, caret.top + caret.height / 2.0);
                 let back = layout.caret(hit);
                 assert_eq!((back.page, back.top), (caret.page, caret.top));
-                assert!((back.x - caret.x).abs() < 0.01 || pos.offset > layout.line_end(layout.line_at(pos)).offset);
+                assert!(
+                    (back.x - caret.x).abs() < 0.01
+                        || pos.offset > layout.line_end(layout.line_at(pos)).offset
+                );
             }
         }
     }

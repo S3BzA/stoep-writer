@@ -124,7 +124,11 @@ pub fn parse(text: &str, flavour: Flavour) -> Vec<Ch> {
             // is not italic.
             '_' => {
                 let inside_word = word_at(i.checked_sub(1)) && word_at(Some(i + 1));
-                tokens.push(if inside_word { Token::Char('_') } else { Token::Mark(Style::ITALIC) });
+                tokens.push(if inside_word {
+                    Token::Char('_')
+                } else {
+                    Token::Mark(Style::ITALIC)
+                });
                 i += 1;
             }
             '<' if flavour == Flavour::Markdown && src[i..].starts_with(&['<', 'u', '>']) => {

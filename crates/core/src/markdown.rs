@@ -8,7 +8,8 @@ pub fn write(doc: &Document) -> String {
     for block in &doc.blocks {
         let text = markup::write(block.chars(), Flavour::Markdown);
         let text = text.trim();
-        let heading = |marks: &str| format!("{marks} {}", text.replace("\\\n", " ")).trim().to_owned();
+        let heading =
+            |marks: &str| format!("{marks} {}", text.replace("\\\n", " ")).trim().to_owned();
         let piece = match block.kind {
             BlockKind::SceneBreak => "* * *".to_owned(),
             BlockKind::Chapter => heading("#"),
