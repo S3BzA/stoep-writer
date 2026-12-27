@@ -83,5 +83,13 @@ South African words the dictionary lacks go in `assets/dictionaries/en_ZA_extra.
 ## Credits
 
 - [Courier Prime](https://quoteunquoteapps.com/courierprime/) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12), both under the SIL Open Font License.
-- The South African English dictionary from [LibreOffice](https://github.com/LibreOffice/dictionaries/tree/master/en), under the LGPL. See its README in `assets/dictionaries`.
+- The South African English dictionary from [LibreOffice](https://github.com/LibreOffice/dictionaries/tree/master/en), under the LGPL 2.1. See its README in `assets/dictionaries`.
 - Grammar checking by [Harper](https://writewithharper.com), under the Apache License 2.0.
+
+The full list, with every licence, is in [THIRD_PARTY_LICENCES.txt](THIRD_PARTY_LICENCES.txt).
+
+## Licence
+
+Stoep Writer is free to use, and everything you write with it is yours. It is not open source: please don't copy, change, share or sell the application or its code. To share it, link to this page. The full terms are in [LICENSE.md](LICENSE.md).
+
+This is a personal project, and contributions are not accepted.
