@@ -26,8 +26,22 @@ $folder = Join-Path $out $name
 Remove-Item $folder, "$out\$name.zip*" -Recurse -Force -ErrorAction SilentlyContinue
 $null = New-Item -ItemType Directory $folder
 Copy-Item "$out\build\$triple\release\stoep-writer.exe", "$root\LICENSE.md", "$root\THIRD_PARTY_LICENCES.txt" $folder
-Compress-Archive $folder "$out\$name.zip"
+
+# Files carry the time of the commit, so the zip is repeatable too.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$time = [DateTimeOffset]::Parse((git -C $root log -1 --format=%cI))
+$zip = [IO.Compression.ZipFile]::Open("$out\$name.zip", 'Create')
+foreach ($file in 'LICENSE.md', 'THIRD_PARTY_LICENCES.txt', 'stoep-writer.exe') {
+    $entry = $zip.CreateEntry("$name/$file")
+    $entry.LastWriteTime = $time
+    $to = $entry.Open()
+    $from = [IO.File]::OpenRead("$folder\$file")
+    $from.CopyTo($to)
+    $from.Dispose()
+    $to.Dispose()
+}
+$zip.Dispose()
 $hash = (Get-FileHash "$out\$name.zip").Hash.ToLower()
-"$hash  $name.zip" | Set-Content "$out\$name.zip.sha256" -Encoding ascii
+[IO.File]::WriteAllText("$out\$name.zip.sha256", "$hash  $name.zip`n")
 "program  $((Get-FileHash "$folder\stoep-writer.exe").Hash.ToLower())"
 "zip      $hash"
