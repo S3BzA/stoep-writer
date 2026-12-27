@@ -131,8 +131,7 @@ impl Workspace {
             naming: false,
             details: false,
             exporting: false,
-            guide: (project.meta.medium == Medium::Novel && common.settings.guide_on_open)
-                .then_some(0),
+            guide: common.settings.greets(project.meta.medium).is_some_and(|on| *on).then_some(0),
             find: None,
             project,
             editor,

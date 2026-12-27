@@ -14,7 +14,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 - Eight more colour schemes: a light and a dark shade each of green, blue, red and pink.
 - Faint patterns behind the pages and on the first screen, one to suit each colour: contours, ferns, clouds, waves, coral, leather, blossoms, proteas, floor tiles and the southern night sky. Choose Solid colour in the preferences to do without.
 - Pressing Enter in the New project window creates the project.
-- The Formatting Guide opens with each book until you tick “Don’t show again”.
+- The Formatting Guide opens with each book or prose project until you tick “Don’t show again”. Each kind has its own tick.
 - Notes have a Save button in place of Close.
 - The Saved sign in the bottom corner now covers notes too.
 - The New project window fits small screens.

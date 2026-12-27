@@ -66,6 +66,8 @@ pub struct Settings {
     pub sidebar: bool,
     /// Show the formatting guide whenever a book is opened.
     pub guide_on_open: bool,
+    /// The same for prose, whose guide has slides of its own.
+    pub prose_guide_on_open: bool,
     /// Words to write per day. Zero means no goal.
     pub daily_goal: usize,
     /// The writer's name: greeted on the first screen, and the author of
@@ -102,6 +104,7 @@ impl Default for Settings {
             dim: true,
             sidebar: true,
             guide_on_open: true,
+            prose_guide_on_open: true,
             daily_goal: 500,
             author: String::new(),
             welcomed: false,
@@ -165,6 +168,15 @@ impl Settings {
     /// Between lines; 2.0 is double. Screenplays and paperbacks have their own.
     pub fn spacing(&self, medium: Medium) -> f32 {
         if medium == Medium::Prose { self.prose_spacing } else { self.spacing }
+    }
+
+    /// Whether projects of this kind open with their guide, if they have one.
+    pub fn greets(&mut self, medium: Medium) -> Option<&mut bool> {
+        match medium {
+            Medium::Novel => Some(&mut self.guide_on_open),
+            Medium::Prose => Some(&mut self.prose_guide_on_open),
+            Medium::Screenplay => None,
+        }
     }
 }
 

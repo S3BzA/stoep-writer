@@ -567,15 +567,15 @@ pub fn show_slides(ctx: &Context, common: &mut Common, medium: Medium, at: &mut 
             ui.weak(format!("{} of {}", *at + 1, slides.len()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 close |= quiet(ui, "Close").clicked();
-                // Only books open with it.
-                if medium != Medium::Novel {
-                    return;
-                }
-                let mut never = !common.settings.guide_on_open;
-                let about = "It opens with every book until you tick this. You can always find \
-                             it at the top of the window.";
+                let Some(greets) = common.settings.greets(medium) else { return };
+                let mut never = !*greets;
+                let what = if medium == Medium::Prose { "prose project" } else { "book" };
+                let about = format!(
+                    "It opens with every {what} until you tick this. You can always find it at \
+                     the top of the window."
+                );
                 if ui.checkbox(&mut never, "Don’t show again").on_hover_text(about).changed() {
-                    common.settings.guide_on_open = !never;
+                    *greets = !never;
                 }
             });
         });

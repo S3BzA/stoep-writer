@@ -86,7 +86,7 @@ impl Rig {
         self.write(title);
         self.click("Create");
         assert!(self.has("Export"), "the project is open");
-        // The guide greets every book until it is told not to.
+        // The guide greets books and prose until it is told not to.
         if self.has("Don’t show again") {
             self.click("Don’t show again");
             self.click("Close");
@@ -785,6 +785,23 @@ fn the_formatting_guide_greets_books_until_told_not_to() {
     assert!(!rig.has("1 of 7"));
     rig.click("Formatting Guide");
     assert!(rig.has("1 of 7"));
+    rig.click("Close");
+
+    // Prose has a guide of its own, and is told on its own.
+    rig.click("‹  Projects");
+    begin(&mut rig, "New project", "Prose", "Rain");
+    assert!(rig.has("1 of 8"));
+    rig.click("Close");
+    rig.write("Falls.");
+    assert!(rig.manuscript("Rain").contains("Falls."), "the page has the keyboard");
+    let mut rig = rig.restart();
+    rig.click("Rain");
+    assert!(rig.has("1 of 8"));
+    rig.click("Don’t show again");
+    rig.click("Close");
+    let mut rig = rig.restart();
+    rig.click("Rain");
+    rig.lacks("1 of 8");
 }
 
 /// Moves the pointer with the button held, as a hand would.
@@ -1045,7 +1062,9 @@ fn prose_keeps_the_shape_of_a_poem() {
     rig.lacks("Page style");
     rig.shot("prose-new");
     rig.click("Create");
-    rig.lacks("Don’t show again");
+    assert!(rig.has("1 of 8"), "the guide greets prose too");
+    rig.shot("prose-greeting");
+    rig.click("Close");
     assert!(rig.has("Titles appear here."));
 
     rig.click("+  Title");
