@@ -5,6 +5,7 @@ pub mod app;
 mod canvas;
 mod guides;
 mod library;
+mod pattern;
 mod preferences;
 mod settings;
 mod theme;

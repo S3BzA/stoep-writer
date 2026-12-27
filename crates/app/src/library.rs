@@ -12,6 +12,7 @@ use stoep_core::project::{Entry, Library, Meta};
 
 use crate::app::Common;
 use crate::guides;
+use crate::pattern;
 use crate::theme::serif;
 use crate::widgets::{choices, count, dialog, field, primary, quiet, row, title};
 
@@ -49,6 +50,7 @@ impl LibraryScreen {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.desk).inner_margin(margin))
             .show(ui, |ui| {
+                pattern::paint(ui.painter(), ui.ctx().content_rect(), &p);
                 ui.horizontal(|ui| {
                     ui.label(title("Stoep Writer", 34.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

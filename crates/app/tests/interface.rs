@@ -280,6 +280,17 @@ fn any_colour_can_be_chosen_from_either_mode() {
     choose("Midnight", "dark", "dark = \"midnight\"");
     choose("Mist", "light", "light = \"mist\"");
     choose("Charcoal", "dark", "dark = \"charcoal\"");
+    choose("Linen", "light", "light = \"linen\"");
+    choose("Warm black", "dark", "dark = \"warm-black\"");
+    // The first screen in each.
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.click("‹  Projects");
+    for tone in ["Old paper", "Linen", "Mist", "Warm black", "Charcoal", "Midnight"] {
+        rig.key(CTRL, Key::Comma);
+        rig.click(tone);
+        rig.key(Modifiers::NONE, Key::Escape);
+        rig.shot(&format!("c0-first-{}", tone.to_lowercase().replace(' ', "-")));
+    }
 }
 
 #[test]

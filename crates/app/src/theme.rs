@@ -70,6 +70,13 @@ pub struct Palette {
     pub grammar: Color32,
 }
 
+impl Palette {
+    /// The pattern on the desk: there if you look, gone when you read.
+    pub fn watermark(&self) -> Color32 {
+        self.desk.lerp_to_gamma(self.line, if self.dark { 0.6 } else { 0.75 })
+    }
+}
+
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
@@ -302,6 +309,7 @@ mod tests {
             assert!(contrast(p.faint, p.desk) >= 4.5, "{p:?}");
             assert!(contrast(p.faint, p.page) >= 4.5, "{p:?}");
             assert!(contrast(p.accent, p.page) >= 4.5, "{p:?}");
+            assert!(contrast(p.faint, p.watermark()) >= 4.0, "{p:?}");
             assert!(contrast(p.ink, p.selection) >= 4.5, "{p:?}");
             assert!(contrast(p.spelling, p.page) >= 4.5, "{p:?}");
         }
