@@ -44,12 +44,13 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 - **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, and an empty line in a book becomes a scene break.
 - **South African English, Afrikaans and isiZulu.** Spelling is checked on your own computer, and it knows a *bakkie* from a *koppie*. Choose a language for each project, and allow words from the others if you mix them. Grammar is checked in English only.
 - **Plan your story** as a mind map of ideas, characters and places.
-- **Stats** for a book: chapter lengths, pace, who appears where, a word cloud, a writing calendar and a few things just for fun.
-- **Characters, places and notes** beside the page, and names that complete themselves in scripts.
+- **Stats** for a book: chapter lengths, pace, who appears where, a word cloud, a writing calendar and a few things just for fun. Click nearly anything to go to that place in the book, or share the word cloud as a picture.
+- **Characters, places and notes** beside the page, and names that complete themselves in scripts. Give a character nicknames, and the stats count those too.
 - **Comments** to yourself on any words. They are never exported.
 - **An outline** to jump between chapters or scenes, or drag them into a new order.
 - **Shelves** for your projects, which you can also search, sort and narrow down to books, screenplays or prose.
 - **Safety copies** of each project from the last 14 days that you wrote.
+- **Find and replace**, with a choice to find only whole words, so that *he* does not find *the*.
 - **Focus mode** hides everything but the page, and daily goals keep you going.
 - **Guides** for screenplay and book formatting, for when you forget what something is for.
 - **Share** a poem or a quote as a picture to post online, in any of the colour schemes.
@@ -74,6 +75,19 @@ Click a picture to see it larger.
 | **Guides** to formatting while you write | **Focus mode**, for only the page |
 | ![Preferences, with fourteen colour schemes and a choice of fonts](pictures/colours.png) | ![The first screen, with projects grouped on shelves and a box to search them](pictures/first.png) |
 | **Colours and fonts** to suit you | **All your projects** in one place, on shelves |
+| ![A page with a character’s note beside it: her name, her nicknames and a few lines about her](pictures/notes.png) | ![A pink page with a search for the word he, which is marked in two places](pictures/find.png) |
+| **Notes** on characters, with their nicknames | **Find** whole words only |
+
+### Your book from a distance
+
+Every book has a page of stats. Press F3 to see it.
+
+| | |
+| --- | --- |
+| ![A bar for each chapter, showing its length and how much of it is talking, above a line for the pace](pictures/stats.png) | ![A dark green page with a grid of characters and chapters, and lines between people who share chapters](pictures/people.png) |
+| **The shape of the book:** chapters, talking and pace | **The people:** who appears where, and with whom |
+| ![A word cloud on pale blue, above bars for the words used most without noticing](pictures/words.png) | ![A calendar of a year on pale green, with darker squares for days of more writing, and records below it](pictures/habit.png) |
+| **Your words:** a cloud, and the ones you lean on | **Your writing habit:** a calendar, records and a finish date |
 
 ## Planned
 

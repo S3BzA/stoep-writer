@@ -2,7 +2,7 @@
 
 What is new in each version of Stoep Writer, newest first. The section for a version becomes the text of its release.
 
-## Next
+## 0.5.0
 
 See your book from a distance, on a page of stats.
 
