@@ -2,12 +2,18 @@
 
 What is new in each version of Stoep Writer, newest first. The section for a version becomes the text of its release.
 
-## Next
+## 0.4.0
 
-- **Find projects easily.** On the first screen, search by title, author or shelf, show only books, screenplays or prose, and sort by the latest or from A to Z.
-- **Shelves.** Right-click a project and choose Shelf to group it with others, such as poems or finished work. Click the name of a shelf to fold it away.
-- **A calmer bar at the top.** The title sits in the middle, and the formatting guide and Preferences are under More.
-- A project’s folder now takes its new name when you change the title.
+Find your way around when you have many projects, with a calmer bar at the top while you write.
+
+- **Find a project.** On the first screen, search by title, author or shelf. Show only books, screenplays or prose, and sort by the latest or from A to Z.
+- **Shelves.** Right-click a project and choose Shelf to group it with others, such as poems or finished work. Click the name of a shelf to fold it away, or right-click it to rename it.
+- **A calmer bar at the top.** The title sits in the middle, and Share is there in a small window too. Find and replace, the formatting guide and Preferences are under More.
+- **Folders follow titles.** When you change the title of a project, its folder is renamed once you go back to your projects or close Stoep Writer.
+
+**To install it**, download the file below that ends in `windows-x64.zip`, right-click it, choose Extract All, and open `stoep-writer`. If Windows says that it protected your PC, click More info, then Run anyway. The [front page](https://github.com/S3BzA/stoep-writer#if-windows-warns-you) explains why.
+
+**If you have an older version**, close it, install this one the same way, and delete the old folder. Your projects and preferences are kept somewhere else, so they will be there when you open the new one.
 
 ## 0.3.0
 

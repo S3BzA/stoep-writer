@@ -71,8 +71,8 @@ Click a picture to see it larger.
 | **Spelling** in English, Afrikaans and isiZulu | **Share** your words as a picture |
 | ![A cheat sheet open beside a screenplay](pictures/guide.png) | ![A dark page on its own, with one paragraph lit and the rest faded](pictures/focus.png) |
 | **Guides** to formatting while you write | **Focus mode**, for only the page |
-| ![Preferences, with fourteen colour schemes and a choice of fonts](pictures/colours.png) | ![The first screen, with a card for every project](pictures/first.png) |
-| **Colours and fonts** to suit you | **All your projects** in one place |
+| ![Preferences, with fourteen colour schemes and a choice of fonts](pictures/colours.png) | ![The first screen, with projects grouped on shelves and a box to search them](pictures/first.png) |
+| **Colours and fonts** to suit you | **All your projects** in one place, on shelves |
 
 ## Planned
 
