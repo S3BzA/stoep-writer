@@ -776,9 +776,19 @@ const TOPICS: [Topic; 9] = [
         name: "Spelling",
         points: &[
             (
-                "South African English.",
-                "Spelling and grammar are checked as you write, on this computer. Nothing is \
-                 sent anywhere.",
+                "As you write.",
+                "Spelling is checked in South African English, Afrikaans and isiZulu, and \
+                 grammar in English. It all happens on this computer. Nothing is sent anywhere.",
+            ),
+            (
+                "Choosing languages.",
+                "Choose them when you start a project, or click its title at the top. With more \
+                 than one, you can mix them, even within a sentence.",
+            ),
+            (
+                "isiZulu.",
+                "Its words are built from parts, so no list holds them all. The checker works \
+                 out the rest, and will sometimes underline a word that is right.",
             ),
             (
                 "Fix or teach.",

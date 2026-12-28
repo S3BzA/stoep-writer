@@ -244,10 +244,10 @@ fn writing(ui: &mut Ui, settings: &mut Settings) {
 }
 
 fn proofing(ui: &mut Ui, settings: &mut Settings) {
-    section(ui, "South African English");
+    section(ui, "Spelling and grammar");
     ui.checkbox(&mut settings.spelling, "Check spelling");
     ui.add_enabled_ui(settings.spelling, |ui| {
-        ui.checkbox(&mut settings.grammar, "Check grammar");
+        ui.checkbox(&mut settings.grammar, "Check grammar in English");
     });
     if !settings.dictionary.is_empty() {
         ui.collapsing("My dictionary", |ui| {

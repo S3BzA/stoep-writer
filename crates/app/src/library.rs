@@ -8,6 +8,7 @@ use eframe::egui::{
     self, Align2, CornerRadius, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke,
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
+use stoep_core::language::Language;
 use stoep_core::layout::{BookFormat, Paper};
 use stoep_core::model::Medium;
 use stoep_core::project::{COPIES_KEPT, Entry, Library, Meta};
@@ -184,7 +185,9 @@ impl LibraryScreen {
     }
 
     fn start(&mut self, common: &Common) {
-        self.draft = Some(Meta::new("", &common.settings.author, Medium::Novel));
+        let mut meta = Meta::new("", &common.settings.author, Medium::Novel);
+        meta.set_languages(common.settings.languages.clone());
+        self.draft = Some(meta);
     }
 
     fn welcome(&mut self, ui: &mut Ui, common: &Common) {
@@ -271,10 +274,10 @@ impl LibraryScreen {
                         (prose, Medium::Prose, "Poetry and looser pieces"),
                     ] {
                         if medium_choice(ui, common, meta.medium == medium, medium.label(), about) {
-                            *meta = Meta {
-                                title: std::mem::take(&mut meta.title),
-                                ..Meta::new("", &meta.author.clone(), medium)
-                            };
+                            let before = meta.clone();
+                            *meta = Meta::new("", &before.author, medium);
+                            meta.title = before.title;
+                            meta.set_languages(before.languages);
                         }
                     }
                 });
@@ -292,6 +295,7 @@ impl LibraryScreen {
                     ui.label(RichText::new(OWN_AUTHOR).small().weak());
                 }
                 ui.add_space(8.0);
+                language_choices(ui, meta);
                 page_choices(ui, meta);
             });
             ui.add_space(6.0);
@@ -446,6 +450,32 @@ fn saved_in(ui: &mut Ui, common: &mut Common, title: &str) {
 
 /// Page size, for books whether to see a manuscript or a paperback, and for
 /// prose what to do with titles.
+/// Which languages the spelling checker should know in this project.
+pub fn language_choices(ui: &mut Ui, meta: &mut Meta) {
+    let mut chosen = meta.languages.clone();
+    row(ui, "Languages", |ui| {
+        for language in Language::ALL.into_iter().rev() {
+            let on = chosen.contains(&language);
+            if ui.selectable_label(on, language.label()).clicked() {
+                if !on {
+                    chosen.push(language);
+                } else if chosen.len() > 1 {
+                    chosen.retain(|l| *l != language);
+                }
+            }
+        }
+    });
+    if chosen != meta.languages {
+        meta.set_languages(chosen);
+    }
+    let about = if meta.languages.len() > 1 && meta.medium == Medium::Novel {
+        format!("New chapters are named in {}.", meta.language().label())
+    } else {
+        "Choose every language you use in it.".to_owned()
+    };
+    ui.label(RichText::new(about).small().weak());
+}
+
 pub fn page_choices(ui: &mut Ui, meta: &mut Meta) -> bool {
     let mut changed = false;
     if meta.medium == Medium::Novel {

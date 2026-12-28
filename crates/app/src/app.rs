@@ -297,6 +297,7 @@ impl App {
                 if self.common.settings.author.is_empty() {
                     self.common.settings.author = meta.author.clone();
                 }
+                self.common.settings.languages = meta.languages.clone();
                 let made = self.common.library.create(meta);
                 match made.and_then(|p| Project::open(&p.dir)) {
                     Ok((project, doc)) => {

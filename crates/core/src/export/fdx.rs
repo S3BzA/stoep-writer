@@ -66,7 +66,7 @@ pub fn write(doc: &Document, meta: &Meta) -> String {
     line("Center", &meta.display_title().to_uppercase());
     line("Center", "");
     if !meta.author.is_empty() {
-        line("Center", if meta.credit.is_empty() { "Written by" } else { &meta.credit });
+        line("Center", meta.credited());
         line("Center", "");
         line("Center", &meta.author);
     }

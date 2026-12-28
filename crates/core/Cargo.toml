@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 anyhow = "1.0.105"
 chrono = { version = "0.4.46", features = ["serde"] }
+flate2 = "1.1.11"
 fontdb = "0.24.0"
 harper-core = { version = "3.2.0", default-features = false, features = ["concurrent"] }
 krilla = "0.8.2"

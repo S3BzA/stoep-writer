@@ -1,0 +1,3 @@
+# Afrikaans words missing from the list in af.txt.gz.
+# One per line. Text after a # is ignored.
+

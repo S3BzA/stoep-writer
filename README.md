@@ -2,7 +2,7 @@
 
 # Stoep Writer
 
-A quiet place to write books, screenplays, poetry and prose, with South African English built in. Free for Windows.
+A quiet place to write books, screenplays, poetry and prose, with spelling in South African English, Afrikaans and isiZulu. Free for Windows.
 
 A *stoep* is the veranda at the front of a South African house, where people sit and tell stories.
 
@@ -42,7 +42,7 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 
 - **Real pages for every kind of work.** Books look like a paperback or a standard manuscript. Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Prose, for poetry and looser pieces, keeps every line and gap just as you type it.
 - **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, and an empty line in a book becomes a scene break.
-- **South African English.** Spelling and grammar are checked on your own computer, and it knows a *bakkie* from a *koppie*.
+- **South African English, Afrikaans and isiZulu.** Spelling is checked on your own computer, and it knows a *bakkie* from a *koppie*. Choose the languages of each project, and mix them as you please. Grammar is checked in English only.
 - **Plan your story** as a mind map of ideas, characters and places.
 - **Characters, places and notes** beside the page, and names that complete themselves in scripts.
 - **Comments** to yourself on any words. They are never exported.
@@ -65,7 +65,7 @@ It cannot open Word, Scrivener or Final Draft files yet. You can paste text into
 
 ## Planned
 
-- **More languages.** Spelling and grammar for other languages, besides South African English.
+- **More languages.** Spelling for more of South Africa’s languages.
 
 There is no date for this yet.
 
@@ -125,6 +125,7 @@ Stoep Writer is free to use, and everything you write with it is yours. It is no
 
 - [Courier Prime](https://quoteunquoteapps.com/courierprime/) and [EB Garamond](https://github.com/octaviopardo/EBGaramond12), both under the SIL Open Font License.
 - The South African English dictionary from [LibreOffice](https://github.com/LibreOffice/dictionaries/tree/master/en), under the LGPL 2.1. See its README in `assets/dictionaries`.
+- The Afrikaans and isiZulu word lists by [CTexT](https://humanities.nwu.ac.za/ctext) at North-West University, published by [SADiLaR](https://hdl.handle.net/20.500.12185/694), under the Creative Commons Attribution 4.0 licence. They were adapted for Stoep Writer.
 - Grammar checking by [Harper](https://writewithharper.com), under the Apache License 2.0.
 
 The full list, with every licence, is in [THIRD_PARTY_LICENCES.txt](THIRD_PARTY_LICENCES.txt).
@@ -153,8 +154,8 @@ Set the environment variable `STOEP_HOME` to keep preferences and projects toget
 | --- | --- |
 | `crates/core` | Text model, editing, page layout, proofreading, files and exports. Knows nothing about windows. |
 | `crates/app` | The interface, drawn with [egui](https://github.com/emilk/egui). |
-| `assets` | Icon, bundled fonts and dictionary. |
-| `tools` | Packaging, the icon, and the list of licences. |
+| `assets` | Icon, bundled fonts and dictionaries. |
+| `tools` | Packaging, the icon, the word lists, and the list of licences. |
 
 ```
 cargo test
@@ -162,4 +163,4 @@ cargo test
 
 The tests in `crates/app/tests` click and type through the real application without opening a window. Set `STOEP_SHOTS` to a folder to get a picture of every screen.
 
-South African words the dictionary lacks go in `assets/dictionaries/en_ZA_extra.txt`.
+Words that a dictionary lacks go in `en_ZA_extra.txt`, `af_extra.txt` or `zu_extra.txt`, in `assets/dictionaries`.

@@ -7,6 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use stoep_core::files::write_atomic;
 use stoep_core::fonts::{BOOK_FONT, SCRIPT_FONT};
+use stoep_core::language::Language;
 use stoep_core::model::Medium;
 
 use crate::share::Look;
@@ -80,6 +81,8 @@ pub struct Settings {
     pub dictionary: Vec<String>,
     /// Where projects live, if not in the usual place.
     pub library: Option<PathBuf>,
+    /// What new projects are written in.
+    pub languages: Vec<Language>,
     /// How shared pictures look.
     pub share: Look,
 }
@@ -113,6 +116,7 @@ impl Default for Settings {
             welcomed: false,
             dictionary: Vec::new(),
             library: None,
+            languages: vec![Language::default()],
             share: Look::default(),
         }
     }
@@ -136,6 +140,9 @@ impl Settings {
 
     /// Keeps numbers typed into the file by hand within reason.
     fn tidy(&mut self) {
+        if self.languages.is_empty() {
+            self.languages.push(Language::default());
+        }
         let within = |v: f32, lo: f32, hi: f32, or: f32| {
             if v.is_finite() { v.clamp(lo, hi) } else { or }
         };

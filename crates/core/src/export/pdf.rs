@@ -106,7 +106,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
     pdf.set_outline(outline);
     let mut about = Metadata::new()
         .title(meta.display_title().to_owned())
-        .language("en-ZA".to_owned())
+        .language(meta.language().code().to_owned())
         .creator("Stoep Writer".to_owned());
     if !meta.author.is_empty() {
         about = about.authors(vec![meta.author.clone()]);
@@ -183,7 +183,7 @@ fn title_page(
                 left(out, y, text);
             }
         }
-        let words = format!("About {} words", rounded(doc.word_count()));
+        let words = meta.language().about_words(&rounded(doc.word_count()));
         let x = g.width - g.right - fonts.main.width(&words, Style::PLAIN, size);
         fonts.draw(out, x, g.top + size, size, &words, Style::PLAIN);
     }
@@ -194,13 +194,8 @@ fn title_page(
         fonts.centred(out, g, y, size, &meta.display_title().to_uppercase());
     }
     if !meta.author.is_empty() {
-        let credit = match meta.credit.as_str() {
-            "" if is_script => "Written by",
-            "" => "by",
-            credit => credit,
-        };
         y += line * 3.0;
-        fonts.centred(out, g, y, size, credit);
+        fonts.centred(out, g, y, size, meta.credited());
         y += line * 2.0;
         fonts.centred(out, g, y, size, &meta.author);
     }

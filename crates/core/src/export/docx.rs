@@ -84,19 +84,14 @@ fn title_page(doc: &Document, meta: &Meta) -> String {
             out.push_str(&text_paragraph("Contact", &meta.author));
         }
         contact(&mut out);
-        let words = format!("About {} words", rounded(doc.word_count()));
+        let words = meta.language().about_words(&rounded(doc.word_count()));
         out.push_str(&text_paragraph("Contact", &words));
     }
     let title = meta.display_title();
     let title = if is_prose { title.to_owned() } else { title.to_uppercase() };
     out.push_str(&text_paragraph("Title", &title));
     if !meta.author.is_empty() {
-        let credit = match meta.credit.as_str() {
-            "" if is_book || is_prose => "by",
-            "" => "Written by",
-            credit => credit,
-        };
-        out.push_str(&text_paragraph("Subtitle", credit));
+        out.push_str(&text_paragraph("Subtitle", meta.credited()));
         out.push_str(&text_paragraph("Subtitle", &meta.author));
     }
     if !is_book {
@@ -163,13 +158,14 @@ fn body(doc: &Document) -> String {
     out
 }
 
-fn styles(config: &Config) -> String {
+fn styles(config: &Config, meta: &Meta) -> String {
+    let language = meta.language().code();
     let font = xml(&config.font.name);
     let half_points = (config.font_size * 2.0).round() as u32;
     let mut out = format!(
         "{HEAD}<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr>\
          <w:rFonts w:ascii=\"{font}\" w:hAnsi=\"{font}\" w:cs=\"{font}\" w:eastAsia=\"{font}\"/>\
-         <w:sz w:val=\"{half_points}\"/><w:szCs w:val=\"{half_points}\"/><w:lang w:val=\"en-ZA\"/>\
+         <w:sz w:val=\"{half_points}\"/><w:szCs w:val=\"{half_points}\"/><w:lang w:val=\"{language}\"/>\
          </w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/>\
          </w:pPr></w:pPrDefault></w:docDefaults>\n"
     );
@@ -446,9 +442,10 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
         "{HEAD}<cp:coreProperties \
          xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" \
          xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>{}</dc:title>\
-         <dc:creator>{}</dc:creator><dc:language>en-ZA</dc:language></cp:coreProperties>",
+         <dc:creator>{}</dc:creator><dc:language>{}</dc:language></cp:coreProperties>",
         xml(meta.display_title()),
-        xml(&meta.author)
+        xml(&meta.author),
+        meta.language().code()
     );
     const DOC: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     const PKG: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -504,7 +501,7 @@ pub fn write(doc: &Document, config: &Config, meta: &Meta) -> Result<Vec<u8>> {
             ),
         ),
         ("word/document.xml", false, document),
-        ("word/styles.xml", false, styles(config)),
+        ("word/styles.xml", false, styles(config, meta)),
         ("word/fontTable.xml", false, font_table(config, &faces)),
         (
             "word/_rels/fontTable.xml.rels",

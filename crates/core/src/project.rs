@@ -26,10 +26,11 @@ use serde::{Deserialize, Serialize};
 use crate::comments::{self, Comment, Comments};
 use crate::files::{safe_name, unused, write_atomic};
 use crate::fountain::{self, TitlePage};
+use crate::language::Language;
 use crate::layout::{BookFormat, Paper};
 use crate::markdown;
 use crate::marks::Mark;
-use crate::model::{Document, Medium};
+use crate::model::{Block, BlockKind, Document, Medium};
 use crate::plan::Plan;
 
 const META: &str = "project.toml";
@@ -74,6 +75,13 @@ pub struct Meta {
     /// Words this project spells in its own way.
     #[serde(default)]
     pub dictionary: Vec<String>,
+    /// What it is written in. The first names its chapters.
+    #[serde(default = "english")]
+    pub languages: Vec<Language>,
+}
+
+fn english() -> Vec<Language> {
+    vec![Language::English]
 }
 
 fn yes() -> bool {
@@ -86,7 +94,11 @@ impl Meta {
             title: title.trim().to_owned(),
             author: author.trim().to_owned(),
             medium,
-            credit: if medium == Medium::Screenplay { "Written by".into() } else { String::new() },
+            credit: if medium == Medium::Screenplay {
+                Language::English.credit(medium).into()
+            } else {
+                String::new()
+            },
             contact: String::new(),
             paper: Paper::default(),
             format: BookFormat::default(),
@@ -96,7 +108,36 @@ impl Meta {
             words: 0,
             pages: 0,
             dictionary: Vec::new(),
+            languages: english(),
         }
+    }
+
+    /// The language that matters most.
+    pub fn language(&self) -> Language {
+        self.languages.first().copied().unwrap_or_default()
+    }
+
+    /// Changes what it is written in, and with it a credit that nobody has
+    /// worded in their own way.
+    pub fn set_languages(&mut self, languages: Vec<Language>) {
+        self.languages = languages;
+        if Language::ALL.iter().any(|l| l.credit(self.medium) == self.credit) {
+            self.credit = self.language().credit(self.medium).to_owned();
+        }
+    }
+
+    /// Goes above the name on the title page.
+    pub fn credited(&self) -> &str {
+        if self.credit.is_empty() { self.language().credit(self.medium) } else { &self.credit }
+    }
+
+    /// What a new project holds.
+    fn blank(&self) -> Document {
+        let mut doc = Document::new(self.medium);
+        if self.medium == Medium::Novel {
+            doc.blocks[0] = Block::new(BlockKind::Chapter, &self.language().chapter(1));
+        }
+        doc
     }
 
     pub fn display_title(&self) -> &str {
@@ -298,7 +339,7 @@ impl Library {
             _claim: None,
         };
         project.save_meta()?;
-        project.save_document(&Document::new(project.meta.medium))?;
+        project.save_document(&project.meta.blank())?;
         Ok(project)
     }
 
@@ -519,7 +560,7 @@ impl Project {
         // because carrying on would overwrite it.
         let text = if manuscript.exists() { Some(read(meta.manuscript())?) } else { None };
         let doc = match (&text, meta.medium) {
-            (None, medium) => Document::new(medium),
+            (None, _) => meta.blank(),
             (Some(text), Medium::Screenplay) => fountain::read(text),
             (Some(text), Medium::Novel) => markdown::read(text),
             (Some(text), Medium::Prose) => markdown::read_prose(text),
@@ -560,7 +601,7 @@ impl Project {
         }
         self.copied = Some(day);
         // There is no use in keeping a page nobody has written on.
-        let blank = self.text(&Document::new(self.meta.medium));
+        let blank = self.text(&self.meta.blank());
         if self.on_disk.as_ref().is_some_and(|text| *text != blank) || !self.notes.is_empty() {
             let _ = keep_copy(&self.dir, day);
         }

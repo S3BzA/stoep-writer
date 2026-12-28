@@ -23,7 +23,7 @@ use crate::app::Common;
 use crate::canvas::{Ask, Canvas, Sheet, View};
 use crate::frame;
 use crate::guides;
-use crate::library::{OWN_AUTHOR, page_choices};
+use crate::library::{OWN_AUTHOR, language_choices, page_choices};
 use crate::planner::{self, PLAN_ZOOM, Planner};
 use crate::settings::{PAGE_ZOOM, Zoom};
 use crate::share::Share;
@@ -280,7 +280,8 @@ impl Workspace {
                     .take(blocks.len())
                     .flat_map(|b| [b, before.next()])
                     .flatten();
-                self.proofer.request(nearest, names, settings.grammar);
+                let languages = &self.project.meta.languages;
+                self.proofer.request(nearest, names, languages, settings.grammar);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(150));
             }
@@ -391,6 +392,7 @@ impl Workspace {
                 proofer: common.settings.spelling.then_some(&self.proofer),
                 matches: self.find.as_ref().map_or(&[], |f| &f.matches),
                 names: &self.names,
+                languages: &self.project.meta.languages,
             };
             let before = self.editor.sel;
             let asks = self.canvas.show(ui, &mut self.editor, &mut self.sheet, &view);
@@ -841,7 +843,8 @@ impl Workspace {
             let chapters = self.outline.iter().filter(|o| o.level == 0).count();
             match self.medium() {
                 Medium::Novel => {
-                    self.editor.add_section(&format!("Chapter {}", ordinal(chapters + 1)))
+                    let name = self.project.meta.language().chapter(chapters + 1);
+                    self.editor.add_section(&name);
                 }
                 Medium::Screenplay | Medium::Prose => self.editor.add_section(""),
             }
@@ -1117,38 +1120,46 @@ impl Workspace {
         let meta = &mut self.project.meta;
         let mut done = false;
         done |= dialog(ctx, "details", "About this project", 420.0, |ui| {
-            field(ui, "Title", &mut meta.title, "Untitled");
-            field(ui, "Written by", &mut meta.author, "Your name");
-            ui.label(RichText::new(OWN_AUTHOR).small().weak());
-            let credit = if meta.medium == Medium::Screenplay { "Written by" } else { "by" };
-            field(ui, "Credit on the title page", &mut meta.credit, credit);
-            ui.weak("Contact details on the title page");
-            ui.add(
-                egui::TextEdit::multiline(&mut meta.contact)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Email, phone, agent"),
-            );
-            ui.add_space(6.0);
-            page_choices(ui, meta);
-            crate::widgets::row(ui, "Target length in words", |ui| {
-                ui.add(egui::DragValue::new(&mut meta.target).range(0..=2_000_000).speed(100.0));
-            });
-            if !meta.dictionary.is_empty() {
-                ui.collapsing("Words added to this project", |ui| {
-                    let mut forget = None;
-                    ui.horizontal_wrapped(|ui| {
-                        for (i, word) in meta.dictionary.iter().enumerate() {
-                            if ui.button(format!("{word}  ×")).clicked() {
-                                forget = Some(i);
+            // In a small window this part scrolls, so that the button stays.
+            let room = (ctx.content_rect().height() - 160.0).max(120.0);
+            // At its full height at once, rather than growing into it.
+            ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
+                field(ui, "Title", &mut meta.title, "Untitled");
+                field(ui, "Written by", &mut meta.author, "Your name");
+                ui.label(RichText::new(OWN_AUTHOR).small().weak());
+                let usual = meta.language().credit(meta.medium);
+                field(ui, "Credit on the title page", &mut meta.credit, usual);
+                ui.weak("Contact details on the title page");
+                ui.add(
+                    egui::TextEdit::multiline(&mut meta.contact)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("Email, phone, agent"),
+                );
+                ui.add_space(6.0);
+                language_choices(ui, meta);
+                page_choices(ui, meta);
+                crate::widgets::row(ui, "Target length in words", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut meta.target).range(0..=2_000_000).speed(100.0),
+                    );
+                });
+                if !meta.dictionary.is_empty() {
+                    ui.collapsing("Words added to this project", |ui| {
+                        let mut forget = None;
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, word) in meta.dictionary.iter().enumerate() {
+                                if ui.button(format!("{word}  ×")).clicked() {
+                                    forget = Some(i);
+                                }
                             }
+                        });
+                        if let Some(i) = forget {
+                            meta.dictionary.remove(i);
                         }
                     });
-                    if let Some(i) = forget {
-                        meta.dictionary.remove(i);
-                    }
-                });
-            }
+                }
+            });
             ui.add_space(12.0);
             done |= primary(ui, &common.palette, "Done").clicked();
         });
@@ -1317,40 +1328,6 @@ fn passage(blocks: &[Block], here: usize, medium: Medium) -> Range<usize> {
     }
 }
 
-/// Chapter One, Chapter Two… and figures once words get unwieldy.
-fn ordinal(n: usize) -> String {
-    const ONES: [&str; 20] = [
-        "Zero",
-        "One",
-        "Two",
-        "Three",
-        "Four",
-        "Five",
-        "Six",
-        "Seven",
-        "Eight",
-        "Nine",
-        "Ten",
-        "Eleven",
-        "Twelve",
-        "Thirteen",
-        "Fourteen",
-        "Fifteen",
-        "Sixteen",
-        "Seventeen",
-        "Eighteen",
-        "Nineteen",
-    ];
-    const TENS: [&str; 10] =
-        ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
-    match n {
-        0..20 => ONES[n].to_owned(),
-        20..100 if n % 10 == 0 => TENS[n / 10].to_owned(),
-        20..100 => format!("{}-{}", TENS[n / 10], ONES[n % 10]),
-        _ => n.to_string(),
-    }
-}
-
 /// Smaller, the level, larger, and back to life size. Laid out from the
 /// right.
 fn zoom_buttons(ui: &mut Ui, level: f32, range: &RangeInclusive<f32>) -> Option<Zoom> {
@@ -1371,17 +1348,4 @@ fn zoom_buttons(ui: &mut Ui, level: f32, range: &RangeInclusive<f32>) -> Option<
     ui.add_sized([34.0, ui.available_height()], egui::Label::new(percent));
     button(ui, "−", "Zoom out", "Smaller (Ctrl and −)", Zoom::Out);
     zoom
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn chapters_are_numbered_in_words() {
-        assert_eq!(ordinal(1), "One");
-        assert_eq!(ordinal(20), "Twenty");
-        assert_eq!(ordinal(42), "Forty-Two");
-        assert_eq!(ordinal(101), "101");
-    }
 }

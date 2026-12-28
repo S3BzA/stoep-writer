@@ -129,6 +129,27 @@ impl Rig {
         }
         panic!("waited too long for {what}");
     }
+
+    /// Right-clicks a word until the checker suggests `fix` for it.
+    fn suggest_at(&mut self, at: egui::Pos2, fix: &str) {
+        self.wait_for("a suggestion", |rig| {
+            rig.screen.event(Event::PointerMoved(at));
+            for pressed in [true, false] {
+                rig.screen.event(Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            rig.settle();
+            let found = rig.has(fix);
+            if !found {
+                rig.key(Modifiers::NONE, Key::Escape);
+            }
+            found
+        });
+    }
 }
 
 const STORY: &str = "The wind came over the koppies before the rain did, and Thandi knew \
@@ -581,24 +602,7 @@ fn spelling_is_checked_and_words_can_be_taught() {
     rig.settle();
     // Right-click on "color" until the checker has something to say about it.
     rig.shot("20-proofing");
-    let at = pos2(478.0, 430.0);
-    rig.wait_for("a suggestion", |rig| {
-        rig.screen.event(Event::PointerMoved(at));
-        for pressed in [true, false] {
-            rig.screen.event(Event::PointerButton {
-                pos: at,
-                button: PointerButton::Secondary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
-        rig.settle();
-        let found = rig.has("colour");
-        if !found {
-            rig.key(Modifiers::NONE, Key::Escape);
-        }
-        found
-    });
+    rig.suggest_at(pos2(478.0, 430.0), "colour");
     rig.shot("21-suggestions");
     rig.click("colour");
     assert!(rig.manuscript("Words").contains("The colour of the braai"));
@@ -1072,6 +1076,50 @@ fn words_are_shared_as_a_picture() {
     assert_eq!(rig.manuscript("Small Weather"), before);
 }
 
+#[test]
+fn projects_can_mix_languages() {
+    let mut rig = Rig::new();
+    rig.click("Start writing");
+    rig.click("Book");
+    rig.click("Afrikaans");
+    assert!(rig.has("New chapters are named in English."));
+    rig.click("English");
+    assert!(rig.has("Choose every language you use in it."));
+    // There must be at least one.
+    rig.click("Afrikaans");
+    rig.click("isiZulu");
+    assert!(rig.has("New chapters are named in Afrikaans."));
+    rig.shot("l0-languages");
+    rig.write("Die Droogte");
+    rig.click("Create");
+    rig.click("Close");
+    assert!(rig.manuscript("Die Droogte").starts_with("# Hoofstuk Een"));
+    rig.write("“Ngiyabonga,” sê Thandi. Sy loop na die winkle.");
+    rig.shot("l1-afrikaans");
+    rig.suggest_at(pos2(703.0, 435.0), "winkel");
+    rig.shot("l1b-suggestions");
+    rig.click("winkel");
+    rig.click("+  Chapter");
+    assert!(rig.manuscript("Die Droogte").contains("# Hoofstuk Twee"));
+
+    // The next project starts with the same languages, and an old one can
+    // take another.
+    rig.click("‹  Projects");
+    rig.click("New project");
+    rig.click("Screenplay");
+    assert!(rig.has("Languages"));
+    rig.write("Ikhaya");
+    rig.click("Create");
+    let details = std::fs::read_to_string(rig.folder("Ikhaya").join("project.toml")).unwrap();
+    assert!(details.contains("Geskryf deur"), "{details}");
+    rig.click("Ikhaya");
+    rig.click("Afrikaans");
+    rig.shot("l2-about");
+    rig.click("Done");
+    let details = std::fs::read_to_string(rig.folder("Ikhaya").join("project.toml")).unwrap();
+    assert!(details.contains("Umbhali") && details.contains("isizulu"), "{details}");
+}
+
 /// Wherever the Share button appears, it leaves room for the others.
 #[test]
 fn the_share_button_covers_nothing() {
@@ -1211,6 +1259,10 @@ fn a_small_window_still_works() {
     rig.click("Formatting Guide");
     rig.shot("74-small-slides");
     rig.click("Close");
+    rig.click("Small book");
+    rig.shot("74b-small-about");
+    rig.click("Done");
+    rig.lacks("About this project");
     rig.click("Plan");
     rig.shot("75-small-plan");
     rig.click("Back to writing");

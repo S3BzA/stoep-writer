@@ -113,11 +113,11 @@ fn chapters(doc: &Document, title: &str) -> Vec<Chapter> {
     out
 }
 
-fn page(title: &str, body: &str) -> String {
+fn page(language: &str, title: &str, body: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n\
          <html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" \
-         lang=\"en-ZA\" xml:lang=\"en-ZA\">\n<head><title>{}</title>\
+         lang=\"{language}\" xml:lang=\"{language}\">\n<head><title>{}</title>\
          <link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head>\n<body>\n{body}</body>\n</html>\n",
         xml(title)
     )
@@ -168,6 +168,7 @@ pub fn write(doc: &Document, meta: &Meta) -> Result<Vec<u8>> {
             n = i + 1
         ));
     }
+    let language = meta.language().code();
     let creator = if meta.author.is_empty() {
         String::new()
     } else {
@@ -175,10 +176,10 @@ pub fn write(doc: &Document, meta: &Meta) -> Result<Vec<u8>> {
     };
     let opf = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\" xml:lang=\"en-ZA\">\n\
+         <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\" xml:lang=\"{language}\">\n\
          <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n\
          <dc:identifier id=\"id\">{id}</dc:identifier>\n<dc:title>{}</dc:title>\n{creator}\
-         <dc:language>en-ZA</dc:language>\n\
+         <dc:language>{language}</dc:language>\n\
          <meta property=\"dcterms:modified\">{}</meta>\n</metadata>\n<manifest>\n\
          <item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n\
          <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n\
@@ -196,10 +197,12 @@ pub fn write(doc: &Document, meta: &Meta) -> Result<Vec<u8>> {
         xml(title)
     );
     let nav = page(
+        language,
         "Contents",
         &format!("<nav epub:type=\"toc\"><h1>Contents</h1>\n<ol>\n{toc}</ol></nav>\n"),
     );
     let front = page(
+        language,
         title,
         &format!(
             "<div class=\"title\"><h1>{}</h1>\n<p>{}</p></div>\n",
@@ -225,7 +228,7 @@ pub fn write(doc: &Document, meta: &Meta) -> Result<Vec<u8>> {
         ("OEBPS/title.xhtml", false, front.into()),
     ];
     for (path, chapter) in paths.iter().zip(&chapters) {
-        files.push((path, false, page(&chapter.title, &chapter.html).into()));
+        files.push((path, false, page(language, &chapter.title, &chapter.html).into()));
     }
     package(&files)
 }

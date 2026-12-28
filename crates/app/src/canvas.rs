@@ -6,6 +6,7 @@ use eframe::egui::{
     Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, text::TextFormat, vec2,
 };
 use stoep_core::editor::{CutMarks, Editor, Match, Pos};
+use stoep_core::language::Language;
 use stoep_core::layout::{Config, Engine, Layout};
 use stoep_core::marks::Mark;
 use stoep_core::model::{Block, Medium, Style};
@@ -76,6 +77,7 @@ pub struct View<'a> {
     pub matches: &'a [Match],
     /// Character names from the notes, for completing cues.
     pub names: &'a [String],
+    pub languages: &'a [Language],
 }
 
 /// Something the writer asked for that the canvas cannot do by itself.
@@ -292,7 +294,7 @@ impl Canvas {
         if editor.medium() != Medium::Screenplay || self.dismissed == Some(editor.version()) {
             return Vec::new();
         }
-        editor.completions(view.names)
+        editor.completions(view.names, view.languages)
     }
 
     fn keyboard(
@@ -529,7 +531,7 @@ impl Canvas {
                     let fixes = match issue.kind {
                         IssueKind::Spelling => {
                             let word = block.chars()[issue.start..issue.end].iter().map(|c| c.c);
-                            proofer.suggest(&word.collect::<String>())
+                            proofer.suggest(&word.collect::<String>(), &block.text())
                         }
                         IssueKind::Grammar => issue.fixes.clone(),
                     };

@@ -1,0 +1,27 @@
+# isiZulu words missing from the list in zu.txt.gz.
+# One per line. Text after a # is ignored. Other forms of a word follow from
+# the rules, so one is usually enough.
+
+baba
+ibhokisi
+ifekthri
+ihektha
+igciwane
+intanethi
+iphrojekthi
+irejista
+irekhodi
+isabelomali
+isampula
+isigceme
+isofa
+isonkontileka
+iwebhusayithi
+mama
+ubungozi
+ukuhlukunyezwa
+ukulwisana
+umkhankaso
+usonkontileka
+utshalomali
+uzinzo

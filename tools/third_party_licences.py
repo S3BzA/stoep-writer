@@ -66,12 +66,14 @@ def main():
             names.append(f"{package['name']} {package['version']}")
 
     out = ["Stoep Writer includes work by other people, under the licences below.", ""]
-    out += section("Fonts and dictionary")
+    out += section("Fonts and dictionaries")
     for font in ("CourierPrime", "EBGaramond"):
         out += [f"--- {font} font ---", "", read(ROOT / f"assets/fonts/{font}-OFL.txt"), ""]
     out += ["--- South African English dictionary (en_ZA), GNU LGPL 2.1 ---", ""]
     out += ["From https://github.com/LibreOffice/dictionaries. Its own notes and licence follow.", ""]
     out += [read(ROOT / "assets/dictionaries/README_en_ZA.txt"), ""]
+    out += ["--- Afrikaans and isiZulu word lists, Creative Commons Attribution 4.0 ---", ""]
+    out += [read(ROOT / "assets/dictionaries/README_af_zu.txt"), ""]
 
     out += section("Libraries")
     for p in packages:

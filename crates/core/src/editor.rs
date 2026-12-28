@@ -4,6 +4,7 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::language::Language;
 use crate::marks::{self, Mark};
 use crate::model::{Block, BlockKind, Ch, Document, Medium, Style, plain, to_text};
 use crate::smart;
@@ -1141,7 +1142,7 @@ impl Editor {
 
     /// Ways to finish the current cue or scene heading. Each entry is the
     /// complete new text of the block.
-    pub fn completions(&self, known_names: &[String]) -> Vec<String> {
+    pub fn completions(&self, known_names: &[String], languages: &[Language]) -> Vec<String> {
         let block = self.current();
         if !self.sel.is_empty() || self.sel.head.offset != block.len() || block.is_empty() {
             return Vec::new();
@@ -1168,7 +1169,7 @@ impl Editor {
             }
             BlockKind::Scene => {
                 if let Some((place, _)) = typed.rsplit_once(" - ") {
-                    for time in ["DAY", "NIGHT", "MORNING", "EVENING", "LATER", "CONTINUOUS"] {
+                    for time in languages.iter().flat_map(|l| l.times()) {
                         offer(format!("{place} - {time}"));
                     }
                 } else {
@@ -1582,11 +1583,11 @@ mod tests {
         ed.type_text("THANDI (V.O.)\nHi.\n");
         ed.tab(false);
         ed.type_text("t");
-        assert_eq!(ed.completions(&["Tumi".into()]), ["THANDI", "TUMI"]);
+        assert_eq!(ed.completions(&["Tumi".into()], &[Language::English]), ["THANDI", "TUMI"]);
         ed.accept_completion("THANDI");
         assert_eq!(ed.current().text(), "THANDI");
         ed.type_text("\nYes.\nint. k");
-        assert_eq!(ed.completions(&[]), ["INT. KITCHEN"]);
+        assert_eq!(ed.completions(&[], &[Language::English]), ["INT. KITCHEN"]);
     }
 
     #[test]
