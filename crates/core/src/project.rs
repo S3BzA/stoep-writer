@@ -1,7 +1,7 @@
 //! Projects on disk. Each is an ordinary folder of plain-text files:
 //!
 //! ```text
-//! My Novel/
+//! My Novel/                 named after its title
 //!   project.toml            title, author, page format, goals
 //!   manuscript.md           the book (or manuscript.fountain for a script)
 //!   notes/characters/*.md   and places/, research/
@@ -32,6 +32,7 @@ use crate::markdown;
 use crate::marks::Mark;
 use crate::model::{Block, BlockKind, Document, Medium};
 use crate::plan::Plan;
+use crate::wordlist::unmarked;
 
 const META: &str = "project.toml";
 const PROGRESS: &str = "progress.toml";
@@ -78,6 +79,9 @@ pub struct Meta {
     /// What it is written in. The first names its chapters.
     #[serde(default = "english")]
     pub languages: Vec<Language>,
+    /// Where the first screen lists it. Empty for no shelf.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shelf: String,
 }
 
 fn english() -> Vec<Language> {
@@ -109,6 +113,7 @@ impl Meta {
             pages: 0,
             dictionary: Vec::new(),
             languages: english(),
+            shelf: String::new(),
         }
     }
 
@@ -183,6 +188,15 @@ impl Entry {
             .next()
             .unwrap_or(SystemTime::UNIX_EPOCH);
         Some(Self { dir, meta, modified, is_damaged })
+    }
+
+    /// Whether every one of these words is in its title, author or shelf.
+    /// Marks on letters do not matter: "more" finds "Môre".
+    pub fn matches(&self, words: &str) -> bool {
+        let plain = |text: &str| text.to_lowercase().chars().map(unmarked).collect::<String>();
+        let Meta { author, shelf, .. } = &self.meta;
+        let about = plain(&format!("{} {author} {shelf}", self.meta.display_title()));
+        plain(words).split_whitespace().all(|word| about.contains(word))
     }
 
     /// The project as it was before each day's writing, latest first.
@@ -336,6 +350,7 @@ impl Library {
             progress: Progress::default(),
             on_disk: None,
             copied: None,
+            named: String::new(),
             _claim: None,
         };
         project.save_meta()?;
@@ -363,6 +378,16 @@ impl Library {
         }
         let meta = Meta { title, ..entry.meta.clone() };
         write_atomic(&dir.join(META), toml::to_string_pretty(&meta)?.as_bytes())
+    }
+
+    /// Puts a project on a shelf, or with an empty name on none.
+    pub fn put_on_shelf(&self, entry: &Entry, shelf: &str) -> Result<()> {
+        // A window that has it open would undo this the next time it saves.
+        let _claim = claim(&entry.dir)?;
+        let path = entry.dir.join(META);
+        let mut meta: Meta = toml::from_str(&fs::read_to_string(&path)?)?;
+        meta.shelf = shelf.trim().to_owned();
+        write_atomic(&path, toml::to_string_pretty(&meta)?.as_bytes())
     }
 
     /// Writes the details of a damaged project anew from what is left of them.
@@ -531,6 +556,8 @@ pub struct Project {
     on_disk: Option<String>,
     /// The last day on which a safety copy was seen to.
     copied: Option<NaiveDate>,
+    /// The title it had when its folder was last seen to.
+    named: String,
     /// Tells other windows that the project is open here.
     _claim: Option<File>,
 }
@@ -572,6 +599,7 @@ impl Project {
         comments::tidy(&mut comments);
         let project = Self {
             dir: dir.to_owned(),
+            named: meta.title.clone(),
             meta,
             notes,
             plan,
@@ -648,6 +676,42 @@ impl Project {
 
     pub fn save_meta(&self) -> Result<()> {
         write_atomic(&self.dir.join(META), toml::to_string_pretty(&self.meta)?.as_bytes())
+    }
+
+    /// Gives the folder the name of the project, if that has changed since it
+    /// was opened. A folder that the writer has named is otherwise left alone.
+    pub fn rename_folder(&mut self) -> Result<()> {
+        if self.meta.title == self.named {
+            return Ok(());
+        }
+        let root = self.dir.parent().context("the project has no folder")?;
+        let old = self.dir.file_name().context("the project has no name")?.to_string_lossy();
+        let name = safe_name(&self.meta.title);
+        let mut target = root.join(&name);
+        // Windows takes "karoo" and "Karoo" for the same folder.
+        let is_this = target.canonicalize().ok() == self.dir.canonicalize().ok();
+        if target.exists() && !is_this {
+            let old = old.to_lowercase();
+            let number =
+                old.strip_prefix(&name.to_lowercase()).and_then(|rest| rest.strip_prefix(' '));
+            if number.is_some_and(|n| n.parse::<usize>().is_ok()) {
+                target = self.dir.clone();
+            } else {
+                target = unused(root, &name, "");
+            }
+        }
+        if target != self.dir {
+            fs::rename(&self.dir, &target)
+                .with_context(|| format!("could not rename the folder {}", self.dir.display()))?;
+            for note in &mut self.notes {
+                if let Ok(inside) = note.path.strip_prefix(&self.dir) {
+                    note.path = target.join(inside);
+                }
+            }
+            self.dir = target;
+        }
+        self.named = self.meta.title.clone();
+        Ok(())
     }
 
     pub fn save_progress(&self) -> Result<()> {
@@ -828,6 +892,70 @@ mod tests {
         assert_ne!(list[0].dir, list[1].dir);
         library.duplicate(&list[0]).unwrap();
         assert_eq!(library.list().len(), 4);
+    }
+
+    #[test]
+    fn a_folder_follows_the_title() {
+        let (_dir, library) = library();
+        library.create(Meta::new("Heart", "", Medium::Novel)).unwrap();
+        let made = library.create(Meta::new("My Angel", "", Medium::Novel)).unwrap();
+        let mut dir = made.dir.clone();
+        for (title, folder) in [
+            ("My Angel", "My Angel"),
+            ("my angel", "my angel"),
+            ("Heart", "Heart 2"),
+            // Still taken, and the number it has will do.
+            ("heart", if cfg!(windows) { "Heart 2" } else { "heart" }),
+            ("Heart: a story?", "Heart a story"),
+            ("", "Untitled"),
+        ] {
+            let (mut project, _) = Project::open(&dir).unwrap();
+            let at = project.add_note(NoteKind::Character, "Thandi").unwrap();
+            let key = project.note_key(at);
+            project.meta.title = title.into();
+            project.save_meta().unwrap();
+            project.rename_folder().unwrap();
+            assert_eq!(project.dir, library.root.join(folder), "{title}");
+            // Everything still goes to the right place.
+            assert_eq!(project.note_key(at), key);
+            project.save_note(at).unwrap();
+            project.save_progress().unwrap();
+            assert_eq!(library.list().len(), 2);
+            let names: Vec<_> = fs::read_dir(&library.root)
+                .unwrap()
+                .map(|d| d.unwrap().file_name().into_string().unwrap())
+                .collect();
+            assert_eq!(names.len(), 2, "{names:?}");
+            dir = project.dir.clone();
+        }
+
+        // One that the writer named is only renamed along with the title.
+        let mine = library.root.join("2026 draft");
+        fs::rename(&dir, &mine).unwrap();
+        let (mut project, _) = Project::open(&mine).unwrap();
+        project.rename_folder().unwrap();
+        assert!(mine.exists());
+    }
+
+    #[test]
+    fn projects_are_found_and_put_on_shelves() {
+        let (_dir, library) = library();
+        let made = library.create(Meta::new("Môre in Kalkbaai", "Thandi M", Medium::Prose));
+        let made = made.unwrap();
+        let entry = || library.list().remove(0);
+        for words in ["", "more", "KALK môre", "thandi baai"] {
+            assert!(entry().matches(words), "{words}");
+        }
+        assert!(!entry().matches("more veld") && !entry().matches("poems"));
+
+        let before = fs::read_to_string(made.dir.join(META)).unwrap();
+        assert!(!before.contains("shelf"));
+        library.put_on_shelf(&entry(), " Poems ").unwrap();
+        assert!(entry().meta.shelf == "Poems" && entry().matches("poems"));
+        library.put_on_shelf(&entry(), "").unwrap();
+        assert_eq!(fs::read_to_string(made.dir.join(META)).unwrap(), before);
+        let _open = Project::open(&made.dir).unwrap();
+        assert!(library.put_on_shelf(&entry(), "Poems").is_err());
     }
 
     #[test]

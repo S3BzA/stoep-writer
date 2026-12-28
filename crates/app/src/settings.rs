@@ -39,6 +39,15 @@ impl Zoom {
     }
 }
 
+/// The order of projects on the first screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sort {
+    #[default]
+    Latest,
+    Title,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -83,6 +92,9 @@ pub struct Settings {
     pub library: Option<PathBuf>,
     /// What new projects are written in.
     pub languages: Vec<Language>,
+    pub sort: Sort,
+    /// Shelves whose projects are out of sight.
+    pub folded: Vec<String>,
     /// How shared pictures look.
     pub share: Look,
 }
@@ -117,6 +129,8 @@ impl Default for Settings {
             dictionary: Vec::new(),
             library: None,
             languages: vec![Language::default()],
+            sort: Sort::default(),
+            folded: Vec::new(),
             share: Look::default(),
         }
     }

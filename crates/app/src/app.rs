@@ -346,6 +346,11 @@ impl App {
     fn leave_project(&mut self, ctx: &Context) {
         self.common.set_focus(ctx, false);
         self.common.toast = None;
+        if let Screen::Workspace(workspace) = &mut self.screen
+            && let Err(e) = workspace.rename_folder()
+        {
+            self.common.fail(format!("Your work is saved, but its folder has its old name: {e:#}"));
+        }
         self.screen = Screen::Library(Box::new(LibraryScreen::new(&self.common.library)));
     }
 
@@ -475,7 +480,7 @@ impl eframe::App for App {
             && !self.close_anyway
         {
             // `closing` has already saved; this catches being shut down.
-            let _ = workspace.save();
+            let _ = workspace.save().and_then(|_| workspace.rename_folder());
         }
     }
 

@@ -364,7 +364,7 @@ struct Distance {
     other: Vec<char>,
 }
 
-fn unmarked(c: char) -> char {
+pub(crate) fn unmarked(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ä' => 'a',
         'è' | 'é' | 'ê' | 'ë' => 'e',

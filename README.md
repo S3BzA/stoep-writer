@@ -47,6 +47,7 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 - **Characters, places and notes** beside the page, and names that complete themselves in scripts.
 - **Comments** to yourself on any words. They are never exported.
 - **An outline** to jump between chapters or scenes, or drag them into a new order.
+- **Shelves** for your projects, which you can also search, sort and narrow down to books, screenplays or prose.
 - **Safety copies** of each project from the last 14 days that you wrote.
 - **Focus mode** hides everything but the page, and daily goals keep you going.
 - **Guides** for screenplay and book formatting, for when you forget what something is for.
@@ -104,7 +105,7 @@ Right-click an underlined word for suggestions, and right-click a project for mo
 
 ## Where your work lives
 
-Projects are ordinary folders in `Documents/Stoep Writer`, or wherever you choose in the preferences:
+Projects are ordinary folders in `Documents/Stoep Writer`, or wherever you choose in the preferences. Each is named after its title, and if you change the title, the folder follows when you go back to your projects:
 
 ```
 The Long Dry/

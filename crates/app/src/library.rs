@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime};
 
 use chrono::NaiveDate;
 use eframe::egui::{
-    self, Align2, CornerRadius, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    self, Align2, Atom, CornerRadius, Margin, Rect, RichText, Role, ScrollArea, Sense, Shape,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use stoep_core::language::Language;
 use stoep_core::layout::{BookFormat, Paper};
@@ -18,8 +18,9 @@ use crate::frame;
 use crate::greeting;
 use crate::guides;
 use crate::pattern::{self, Fade};
-use crate::theme::serif;
-use crate::widgets::{choices, count, dialog, field, primary, quiet, row, title};
+use crate::settings::Sort;
+use crate::theme::{Palette, serif};
+use crate::widgets::{choices, count, dialog, field, name_field, primary, quiet, row, title};
 
 const CARD: egui::Vec2 = vec2(232.0, 168.0);
 
@@ -31,6 +32,9 @@ pub struct LibraryScreen {
     root: PathBuf,
     entries: Vec<Entry>,
     search: String,
+    /// Only projects of this kind are showing.
+    only: Option<Medium>,
+    shelving: Option<Shelving>,
     draft: Option<Meta>,
     deleting: Option<Entry>,
     /// A damaged project, and what to do about it.
@@ -41,6 +45,25 @@ pub struct LibraryScreen {
     help: Option<usize>,
     /// What has been typed on the very first screen.
     name: Option<String>,
+}
+
+/// A shelf that is getting a name, and what is to go on it.
+struct Shelving {
+    entries: Vec<Entry>,
+    /// What it is called now, if it is not a new one.
+    old: String,
+    name: String,
+}
+
+/// What the writer wants done with a project.
+enum Act {
+    Open,
+    Show,
+    Duplicate,
+    Copies,
+    Shelve(String),
+    NewShelf,
+    Delete,
 }
 
 pub enum Go {
@@ -54,6 +77,8 @@ impl LibraryScreen {
             root: library.root.clone(),
             entries: library.list(),
             search: String::new(),
+            only: None,
+            shelving: None,
             draft: None,
             deleting: None,
             mending: None,
@@ -93,17 +118,8 @@ impl LibraryScreen {
                     if quiet(ui, "Help").on_hover_text("F1").clicked() {
                         self.help = Some(0);
                     }
-                    if !self.entries.is_empty() {
-                        if primary(ui, &p, "New project").clicked() {
-                            self.start(common);
-                        }
-                        if self.entries.len() > 6 {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.search)
-                                    .hint_text("Find a project")
-                                    .desired_width(180.0),
-                            );
-                        }
+                    if !self.entries.is_empty() && primary(ui, &p, "New project").clicked() {
+                        self.start(common);
                     }
                     // Last, so that a long name gives way to the buttons.
                     let down = egui::Layout::top_down(egui::Align::Min);
@@ -119,6 +135,10 @@ impl LibraryScreen {
                 if self.entries.is_empty() {
                     self.welcome(ui, common);
                 } else {
+                    if self.entries.len() > 1 {
+                        self.finder(ui, common);
+                        ui.add_space(14.0);
+                    }
                     go = self.cards(ui, common);
                 }
             });
@@ -128,6 +148,7 @@ impl LibraryScreen {
         self.confirm_delete(ui.ctx(), common);
         self.mend(ui.ctx(), common);
         self.safety_copies(ui.ctx(), common);
+        self.name_shelf(ui.ctx(), common);
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
             self.help = if self.help.is_some() { None } else { Some(0) };
         }
@@ -203,59 +224,180 @@ impl LibraryScreen {
         });
     }
 
-    fn cards(&mut self, ui: &mut Ui, common: &mut Common) -> Option<Go> {
-        let mut go = None;
-        let mut refresh = false;
-        let wanted = self.search.to_lowercase();
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(18.0, 18.0);
-                let mut shown = 0;
-                for entry in &self.entries {
-                    let name = entry.meta.display_title();
-                    if !name.to_lowercase().contains(&wanted) {
-                        continue;
-                    }
-                    shown += 1;
-                    let card = card(ui, common, entry);
-                    let mut open = card.clicked();
-                    card.context_menu(|ui| {
-                        open |=
-                            ui.button(if entry.is_damaged { "Repair…" } else { "Open" }).clicked();
-                        if ui.button("Show in folder").clicked()
-                            && let Err(e) = open::that_detached(&entry.dir)
-                        {
-                            common.fail(format!("Could not open the folder: {e}"));
-                        }
-                        if !entry.is_damaged && ui.button("Duplicate").clicked() {
-                            match common.library.duplicate(entry) {
-                                Ok(()) => refresh = true,
-                                Err(e) => common.fail(format!("Could not duplicate it: {e:#}")),
-                            }
-                        }
-                        if ui.button("Safety copies…").clicked() {
-                            self.copies = Some((entry.clone(), entry.safety_copies()));
-                        }
-                        ui.separator();
-                        if ui.button("Move to recycle bin…").clicked() {
-                            self.deleting = Some(entry.clone());
-                        }
-                    });
-                    if open && entry.is_damaged {
-                        self.mending = Some(entry.clone());
-                    } else if open {
-                        go = Some(Go::Open(entry.dir.clone()));
-                    }
-                }
-                if shown == 0 {
-                    ui.weak("No project has that name.");
-                }
+    /// Ways to find one project among many.
+    fn finder(&mut self, ui: &mut Ui, common: &mut Common) {
+        let width = if ui.available_width() < 700.0 { 140.0 } else { 180.0 };
+        ui.horizontal(|ui| {
+            let search = egui::TextEdit::singleline(&mut self.search)
+                .hint_text("Find a project")
+                .desired_width(width);
+            let search = ui.add(search).on_hover_text("By title, author or shelf (Ctrl+F)");
+            name_field(&search, "Find a project", &self.search);
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+                search.request_focus();
+            }
+            let kinds = [
+                (Medium::Novel, "Books"),
+                (Medium::Screenplay, "Screenplays"),
+                (Medium::Prose, "Prose"),
+            ];
+            let there_is = |kind| self.entries.iter().any(|e| e.meta.medium == kind);
+            let mut options = vec![(None, "All")];
+            options.extend(kinds.iter().filter(|k| there_is(k.0)).map(|k| (Some(k.0), k.1)));
+            if options.len() > 2 {
+                ui.add_space(8.0);
+                choices(ui, &mut self.only, &options);
+            } else {
+                self.only = None;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let options = [(Sort::Title, "A to Z"), (Sort::Latest, "Latest first")];
+                choices(ui, &mut common.settings.sort, &options);
             });
         });
-        if refresh {
-            self.entries = common.library.list();
+    }
+
+    fn cards(&mut self, ui: &mut Ui, common: &mut Common) -> Option<Go> {
+        let mut act = None;
+        let is_found =
+            |e: &&Entry| self.only.is_none_or(|m| e.meta.medium == m) && e.matches(&self.search);
+        let found: Vec<&Entry> = self.entries.iter().filter(is_found).collect();
+        let is_searching = self.only.is_some() || !self.search.trim().is_empty();
+        let names = shelf_names(&self.entries);
+        let (mut rename, mut show_all) = (None, false);
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if found.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.weak("No project matches that.");
+                    show_all = ui.button("Show all projects").clicked();
+                });
+            }
+            for (shelf, entries) in shelves(&found, common.settings.sort) {
+                // While there are no shelves, nothing needs to be said about them.
+                if !names.is_empty() {
+                    let folded = &mut common.settings.folded;
+                    // What has been searched for is never out of sight.
+                    let is_open = is_searching || !folded.contains(&shelf);
+                    let heading = heading(ui, &common.palette, &shelf, entries.len(), is_open);
+                    if heading.clicked() && !is_searching {
+                        if is_open {
+                            folded.push(shelf.clone());
+                        } else {
+                            folded.retain(|name| *name != shelf);
+                        }
+                    }
+                    if !shelf.is_empty() {
+                        heading.context_menu(|ui| {
+                            if ui.button("Rename shelf…").clicked() {
+                                rename = Some(shelf.clone());
+                            }
+                        });
+                    }
+                    if !is_open {
+                        ui.add_space(6.0);
+                        continue;
+                    }
+                    ui.add_space(4.0);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(18.0, 18.0);
+                    for entry in entries {
+                        let card = card(ui, common, entry);
+                        if card.clicked() {
+                            act = Some((entry.clone(), Act::Open));
+                        }
+                        card.context_menu(|ui| {
+                            if let Some(chosen) = project_menu(ui, entry, &names) {
+                                act = Some((entry.clone(), chosen));
+                            }
+                        });
+                    }
+                });
+                ui.add_space(14.0);
+            }
+        });
+        if show_all {
+            self.search.clear();
+            self.only = None;
         }
-        go
+        if let Some(old) = rename {
+            let on_it = self.entries.iter().filter(|e| e.meta.shelf == old);
+            let entries = on_it.cloned().collect();
+            self.shelving = Some(Shelving { entries, name: old.clone(), old });
+        }
+        act.and_then(|(entry, act)| self.act(entry, act, common))
+    }
+
+    fn act(&mut self, entry: Entry, act: Act, common: &mut Common) -> Option<Go> {
+        match act {
+            Act::Open if entry.is_damaged => self.mending = Some(entry),
+            Act::Open => return Some(Go::Open(entry.dir)),
+            Act::Show => {
+                if let Err(e) = open::that_detached(&entry.dir) {
+                    common.fail(format!("Could not open the folder: {e}"));
+                }
+            }
+            Act::Duplicate => {
+                if let Err(e) = common.library.duplicate(&entry) {
+                    common.fail(format!("Could not duplicate it: {e:#}"));
+                }
+                self.entries = common.library.list();
+            }
+            Act::Copies => {
+                let copies = entry.safety_copies();
+                self.copies = Some((entry, copies));
+            }
+            Act::Shelve(shelf) => self.shelve(&[entry], &shelf, common),
+            Act::NewShelf => {
+                let (old, name) = Default::default();
+                self.shelving = Some(Shelving { entries: vec![entry], old, name });
+            }
+            Act::Delete => self.deleting = Some(entry),
+        }
+        None
+    }
+
+    fn shelve(&mut self, entries: &[Entry], shelf: &str, common: &mut Common) {
+        for entry in entries {
+            if let Err(e) = common.library.put_on_shelf(entry, shelf) {
+                let name = entry.meta.display_title();
+                common.fail(format!("Could not move “{name}” to that shelf: {e:#}"));
+            }
+        }
+        self.entries = common.library.list();
+        let names = shelf_names(&self.entries);
+        common.settings.folded.retain(|f| f.is_empty() || names.contains(f));
+    }
+
+    fn name_shelf(&mut self, ctx: &egui::Context, common: &mut Common) {
+        let Some(shelving) = &mut self.shelving else { return };
+        let (mut close, mut done) = (false, false);
+        let is_new = shelving.old.is_empty();
+        let heading = if is_new { "A new shelf" } else { "Rename this shelf" };
+        close |= dialog(ctx, "name-shelf", heading, 360.0, |ui| {
+            let name = field(ui, "Name", &mut shelving.name, "Poems, Drafts, Finished…");
+            done = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            // Only now, since Enter lets go of the keyboard.
+            if ui.memory(|m| m.focused().is_none()) {
+                name.request_focus();
+            }
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                let label = if is_new { "Put it there" } else { "Rename" };
+                done |= primary(ui, &common.palette, label).clicked();
+                close |= quiet(ui, "Cancel").clicked();
+            });
+        });
+        let name = shelving.name.trim().to_owned();
+        if done && !name.is_empty() {
+            let Shelving { entries, old, .. } = self.shelving.take().expect("it is open");
+            // "poems" goes on the shelf that is called "Poems".
+            let same = |n: &String| *n != old && n.to_lowercase() == name.to_lowercase();
+            let name = shelf_names(&self.entries).into_iter().find(same).unwrap_or(name);
+            self.shelve(&entries, &name, common);
+        } else if close {
+            self.shelving = None;
+        }
     }
 
     fn new_project(&mut self, ctx: &egui::Context, common: &mut Common) -> Option<Meta> {
@@ -418,6 +560,100 @@ impl LibraryScreen {
             self.deleting = None;
         }
     }
+}
+
+/// Every shelf there is, in alphabetical order.
+fn shelf_names(entries: &[Entry]) -> Vec<String> {
+    let shelves = entries.iter().map(|e| &e.meta.shelf).filter(|s| !s.is_empty());
+    let mut names: Vec<_> = shelves.cloned().collect();
+    names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+    names.dedup();
+    names
+}
+
+/// Projects by shelf. With the latest first, so is the shelf that it is on.
+fn shelves<'a>(entries: &[&'a Entry], sort: Sort) -> Vec<(String, Vec<&'a Entry>)> {
+    let mut entries = entries.to_vec();
+    if sort == Sort::Title {
+        entries.sort_by_cached_key(|e| e.meta.display_title().to_lowercase());
+    }
+    let mut shelves: Vec<(String, Vec<&Entry>)> = Vec::new();
+    for entry in entries {
+        match shelves.iter_mut().find(|(name, _)| *name == entry.meta.shelf) {
+            Some((_, on_it)) => on_it.push(entry),
+            None => shelves.push((entry.meta.shelf.clone(), vec![entry])),
+        }
+    }
+    if sort == Sort::Title {
+        shelves.sort_by_cached_key(|(name, _)| (name.is_empty(), name.to_lowercase()));
+    }
+    shelves
+}
+
+/// The name of a shelf, which folds it away.
+fn heading(ui: &mut Ui, p: &Palette, shelf: &str, projects: usize, open: bool) -> egui::Response {
+    ui.horizontal(|ui| {
+        // Nearly in line with the cards below.
+        ui.spacing_mut().button_padding.x = 4.0;
+        let arrow = egui::IdSalt::new("arrow");
+        let name = if shelf.is_empty() { "Not on a shelf" } else { shelf };
+        let label = RichText::new(name).font(serif(19.0));
+        let button = egui::Button::new((Atom::custom(arrow, vec2(14.0, 10.0)), label));
+        let button = button.frame_when_inactive(false).atom_ui(ui);
+        if let Some(rect) = button.rect(arrow) {
+            let rect = rect.with_max_x(rect.left() + 10.0);
+            let points = if open {
+                [(0.0, 0.2), (1.0, 0.2), (0.5, 0.85)]
+            } else {
+                [(0.2, 0.0), (0.85, 0.5), (0.2, 1.0)]
+            };
+            let points = points.map(|(x, y)| rect.lerp_inside(vec2(x, y))).to_vec();
+            ui.painter().add(Shape::convex_polygon(points, p.faint, Stroke::NONE));
+        }
+        ui.weak(count(projects, "project", "projects"));
+        let hint = if open { "Click to fold it away" } else { "Click to unfold it" };
+        button.response.on_hover_text(hint)
+    })
+    .inner
+}
+
+fn project_menu(ui: &mut Ui, entry: &Entry, shelves: &[String]) -> Option<Act> {
+    let mut act = None;
+    if ui.button(if entry.is_damaged { "Repair…" } else { "Open" }).clicked() {
+        act = Some(Act::Open);
+    }
+    if ui.button("Show in folder").clicked() {
+        act = Some(Act::Show);
+    }
+    if !entry.is_damaged {
+        if ui.button("Duplicate").clicked() {
+            act = Some(Act::Duplicate);
+        }
+        ui.menu_button("Shelf", |ui| {
+            for name in shelves {
+                if ui.selectable_label(entry.meta.shelf == *name, name).clicked() {
+                    act = Some(Act::Shelve(name.clone()));
+                }
+            }
+            if !shelves.is_empty() {
+                ui.separator();
+            }
+            if ui.button("New shelf…").clicked() {
+                act = Some(Act::NewShelf);
+            }
+            if !entry.meta.shelf.is_empty() && ui.button("Take it off the shelf").clicked() {
+                act = Some(Act::Shelve(String::new()));
+            }
+        });
+    }
+    if ui.button("Safety copies…").clicked() {
+        act = Some(Act::Copies);
+    }
+    ui.separator();
+    if ui.button("Move to recycle bin…").clicked() {
+        act = Some(Act::Delete);
+    }
+    act
 }
 
 /// Lets the window be dragged by the top of the screen.

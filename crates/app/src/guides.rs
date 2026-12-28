@@ -616,13 +616,20 @@ const TOPICS: [Topic; 9] = [
             ),
             (
                 "Your files are yours.",
-                "Each project is an ordinary folder. The text is a plain file that other \
-                 programs can open: Markdown for books and prose, Fountain for screenplays.",
+                "Each project is an ordinary folder, named after its title. The text is a plain \
+                 file that other programs can open: Markdown for books and prose, Fountain for \
+                 screenplays.",
             ),
             (
                 "Choose where.",
                 "A new project shows the folder it will be saved in. All your projects share one \
                  main folder, and if you change it, Stoep Writer offers to move them there.",
+            ),
+            (
+                "Shelves keep them apart.",
+                "Right-click a project on the first screen and choose Shelf, for example for \
+                 poems or finished work. Click the name of a shelf to fold it away, or \
+                 right-click it for another name. Ctrl+F finds a project.",
             ),
             ("Deleting is reversible.", "Deleted projects and notes go to the recycle bin."),
             (

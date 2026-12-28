@@ -974,6 +974,163 @@ fn a_new_project_says_where_it_goes_and_the_folder_can_change() {
     assert!(rig.has("belongs to a project"));
 }
 
+/// Projects to look through, from the oldest to the latest.
+fn many(rig: Rig) -> Rig {
+    use stoep_core::model::Medium::{Novel, Prose, Screenplay};
+    let library = stoep_core::project::Library::new(rig.home.path().join("Projects"));
+    for (n, (title, medium, shelf)) in [
+        ("Môre in Kalkbaai", Prose, "Poems"),
+        ("The Long Dry", Novel, ""),
+        ("Night Bus to Durban", Screenplay, "Drafts"),
+        ("Windpomp", Prose, "Poems"),
+        ("A House in Hilton", Novel, ""),
+        ("Salt", Prose, "Poems"),
+        ("Load Shedding", Screenplay, ""),
+        ("The Beekeeper of Howick", Novel, "Drafts"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut meta = stoep_core::project::Meta::new(title, "Thandi", medium);
+        meta.shelf = shelf.into();
+        (meta.words, meta.pages) = (1200 * (n + 1), 7 * (n + 1));
+        let made = library.create(meta).unwrap();
+        let file = std::fs::File::options().write(true).open(made.manuscript_path()).unwrap();
+        let hours = std::time::Duration::from_secs(3600 * (30 - 3 * n as u64));
+        file.set_modified(std::time::SystemTime::now() - hours).unwrap();
+    }
+    rig.restart()
+}
+
+#[test]
+fn projects_are_found_sorted_and_put_on_shelves() {
+    let mut rig = many(Rig::new());
+    // Higher on the screen, or on the same row and further left.
+    let before = |rig: &Rig, a: &str, b: &str| {
+        let at = |name| rig.screen.get_by_label(name).rect().min;
+        (at(a).y, at(a).x) < (at(b).y, at(b).x)
+    };
+    rig.shot("p0-shelves");
+    let left = |name| rig.screen.get_by_label(name).rect().left();
+    assert_eq!(left("The Beekeeper of Howick"), left("Load Shedding"));
+    assert!(before(&rig, "Drafts", "Not on a shelf") && before(&rig, "Not on a shelf", "Poems"));
+    assert!(before(&rig, "Load Shedding", "A House in Hilton"));
+    rig.click("A to Z");
+    assert!(before(&rig, "Poems", "Not on a shelf"));
+    assert!(before(&rig, "A House in Hilton", "Load Shedding"));
+
+    // By a word, whatever its marks, and by kind.
+    rig.key(CTRL, Key::F);
+    rig.write("more");
+    assert!(rig.has("Môre in Kalkbaai") && rig.has("1 project"));
+    rig.lacks("Salt");
+    rig.shot("p1-found");
+    rig.write(" nothing");
+    rig.click("Show all projects");
+    rig.click("Screenplays");
+    assert!(rig.has("Night Bus") && rig.has("Load Shedding"));
+    rig.lacks("Salt");
+    rig.click("All");
+
+    // Folded away, but not from a search.
+    rig.click("Poems");
+    rig.lacks("Salt");
+    assert!(rig.has("3 projects"));
+    rig.shot("p2-folded");
+    rig.key(CTRL, Key::F);
+    rig.write("salt");
+    assert!(rig.has("Salt"));
+    let mut rig = rig.restart();
+    rig.lacks("Salt");
+    assert!(before(&rig, "Poems", "Not on a shelf"), "the order is remembered");
+    rig.click("Poems");
+
+    // A new shelf, an old one, and none.
+    rig.screen.set_size(vec2(1240.0, 1300.0));
+    rig.settle();
+    let shelf = |rig: &mut Rig, project: &str, choice: &str| {
+        rig.screen.get_by_label(project).click_secondary();
+        rig.settle();
+        rig.click("Shelf");
+        rig.shot("p3-shelf-menu");
+        rig.screen.get_all_by_label(choice).last().unwrap().click();
+        rig.settle();
+    };
+    let on = |rig: &Rig, project: &str| {
+        let text = std::fs::read_to_string(rig.folder(project).join("project.toml")).unwrap();
+        text.lines().find_map(|l| l.strip_prefix("shelf = ").map(ToOwned::to_owned))
+    };
+    shelf(&mut rig, "Windpomp", "New shelf…");
+    rig.write("Finished");
+    rig.shot("p4-new-shelf");
+    rig.key(Modifiers::NONE, Key::Enter);
+    assert_eq!(on(&rig, "Windpomp").as_deref(), Some("\"Finished\""));
+    shelf(&mut rig, "Load Shedding", "Finished");
+    assert_eq!(on(&rig, "Load Shedding"), on(&rig, "Windpomp"));
+    shelf(&mut rig, "Windpomp", "Take it off the shelf");
+    assert_eq!(on(&rig, "Windpomp"), None);
+
+    // Renaming moves everything on it, here to one that is already there.
+    rig.screen.get_by_label("Drafts").click_secondary();
+    rig.settle();
+    rig.click("Rename shelf…");
+    rig.key(CTRL, Key::A);
+    rig.write("poems");
+    rig.click("Rename");
+    rig.lacks("Drafts");
+    assert_eq!(on(&rig, "Night Bus to Durban").as_deref(), Some("\"Poems\""));
+    assert!(rig.has("4 projects"));
+}
+
+#[test]
+fn many_projects_fit_a_small_window_and_the_dark() {
+    let mut rig = many(Rig::new());
+    rig.screen.set_size(vec2(720.0, 480.0));
+    rig.settle();
+    rig.shot("p5-small");
+    let right = rig.screen.get_by_label("Prose").rect().right();
+    assert!(right < rig.screen.get_by_label("Latest first").rect().left());
+    rig.key(CTRL, Key::Comma);
+    rig.screen.get_by_label("Charcoal").click_accesskit();
+    rig.settle();
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.screen.set_size(vec2(1240.0, 860.0));
+    rig.settle();
+    rig.shot("p6-dark");
+}
+
+#[test]
+fn a_folder_is_renamed_along_with_its_project() {
+    let mut rig = Rig::new();
+    rig.start("Book", "My Angel");
+    rig.write("Dust.");
+    rig.click("My Angel");
+    rig.click("Title");
+    rig.key(CTRL, Key::A);
+    rig.write("Heart");
+    rig.click("Done");
+    rig.lacks("My Angel");
+    // Not while it is open, since that would be in the middle of writing.
+    assert!(rig.folder("My Angel").exists());
+    rig.click("‹  Projects");
+    assert!(!rig.folder("My Angel").exists() && rig.has("Heart"));
+    rig.click("Heart");
+    rig.write(" Then rain.");
+    assert!(rig.manuscript("Heart").ends_with("Dust. Then rain.\n"));
+    assert!(!rig.folder("My Angel").exists());
+
+    // Closing the application with the project open does the same.
+    rig.click("Heart");
+    rig.click("Title");
+    rig.key(CTRL, Key::A);
+    rig.write("Veld");
+    rig.click("Done");
+    eframe::App::on_exit(rig.screen.state_mut(), None);
+    assert!(!rig.folder("Heart").exists());
+    let rig = rig.restart();
+    assert!(rig.folder("Veld").join("manuscript.md").exists() && rig.has("Veld"));
+}
+
 #[test]
 fn a_damaged_project_is_listed_and_repaired() {
     let mut rig = Rig::new();

@@ -200,6 +200,11 @@ impl Workspace {
         Ok(saved)
     }
 
+    /// Lets the folder follow the title, once nothing is left to be saved.
+    pub fn rename_folder(&mut self) -> Result<()> {
+        self.project.rename_folder()
+    }
+
     fn save_open_note(&mut self) -> Result<()> {
         if self.note_edited_at.is_some()
             && let Some(at) = self.note
