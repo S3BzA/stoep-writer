@@ -6,6 +6,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 
 - **Find projects easily.** On the first screen, search by title, author or shelf, show only books, screenplays or prose, and sort by the latest or from A to Z.
 - **Shelves.** Right-click a project and choose Shelf to group it with others, such as poems or finished work. Click the name of a shelf to fold it away.
+- **A calmer bar at the top.** The title sits in the middle, and the formatting guide and Preferences are under More.
 - A project’s folder now takes its new name when you change the title.
 
 ## 0.3.0

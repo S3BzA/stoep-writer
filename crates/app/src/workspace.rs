@@ -8,8 +8,9 @@ use chrono::Days;
 use eframe::egui::text::CCursorRange;
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    self, Align, Button, Context, Frame, Id, Key, Layout, Margin, Modifiers, Panel, Rect, RichText,
-    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    self, Align, Atom, Button, Context, CornerRadius, Frame, Id, IdSalt, Key, Layout, Margin,
+    Modifiers, Panel, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, WidgetInfo, pos2, vec2,
 };
 use stoep_core::editor::{Editor, Match, Pos};
 use stoep_core::export::{Format, export};
@@ -27,7 +28,7 @@ use crate::library::{OWN_AUTHOR, language_choices, page_choices};
 use crate::planner::{self, PLAN_ZOOM, Planner};
 use crate::settings::{PAGE_ZOOM, Zoom};
 use crate::share::Share;
-use crate::theme::serif;
+use crate::theme::{Palette, serif};
 use crate::typefaces;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
 
@@ -36,8 +37,6 @@ mod comments;
 /// Seconds of quiet before the text is saved or checked.
 const SAVE_AFTER: f64 = 1.5;
 const CHECK_AFTER: f64 = 0.35;
-/// The width of window with room for the Share button at the top.
-const SHARE_FROM: f32 = 960.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -522,24 +521,18 @@ impl Workspace {
         let mut leave = false;
         ui.horizontal(|ui| {
             leave = quiet(ui, "‹  Projects").clicked();
-            let toggle =
-                quiet(ui, if common.settings.sidebar { "Hide sidebar" } else { "Show sidebar" });
+            let toggle = sidebar_button(ui, &common.palette, common.settings.sidebar);
             if toggle.clicked() {
                 common.settings.sidebar = !common.settings.sidebar;
             }
             let left = toggle.rect.right();
             let mut right = left;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if quiet(ui, "Preferences").clicked() {
-                    common.preferences_open = !common.preferences_open;
-                }
+                quiet_menu(ui, "More", |ui| self.more(ui, common));
                 if quiet(ui, "Export").clicked() {
                     self.exporting = true;
                 }
-                // In a small window, it is still under Export.
-                if ui.ctx().content_rect().width() >= SHARE_FROM
-                    && quiet(ui, "Share").on_hover_text("A picture of your words to post").clicked()
-                {
+                if quiet(ui, "Share").on_hover_text("A picture of your words to post").clicked() {
                     self.share(common);
                 }
                 if quiet(ui, "Focus").on_hover_text("Only the page (F11)").clicked() {
@@ -547,16 +540,12 @@ impl Workspace {
                     common.set_focus(ui.ctx(), true);
                     self.canvas.reveal(true);
                 }
-                let guide = quiet(ui, guides::name(self.medium()));
                 let plan =
                     Button::new("Plan").selected(self.planning).frame_when_inactive(self.planning);
                 let plan = ui.add(plan);
                 right = plan.rect.left();
                 if plan.on_hover_text("A mind map of your story (F2)").clicked() {
                     self.plan(!self.planning);
-                }
-                if guide.on_hover_text("What each kind of paragraph is for (F1)").clicked() {
-                    self.toggle_guide();
                 }
             });
             // The title sits in the middle of the window, or as near to that as
@@ -579,6 +568,26 @@ impl Workspace {
             }
         });
         leave
+    }
+
+    /// What is needed less often than the rest of the top bar.
+    fn more(&mut self, ui: &mut Ui, common: &mut Common) {
+        let item = |ui: &mut Ui, name: &str, keys: &str| {
+            ui.add(Button::new(name).shortcut_text(keys)).clicked()
+        };
+        if item(ui, "Find and replace", "Ctrl+H") {
+            self.open_find(true);
+        }
+        if item(ui, guides::name(self.medium()), "F1") {
+            self.toggle_guide();
+        }
+        if item(ui, "About this project", "") {
+            self.details = true;
+        }
+        ui.separator();
+        if item(ui, "Preferences", "Ctrl+,") {
+            common.preferences_open = !common.preferences_open;
+        }
     }
 
     fn status(&mut self, ui: &mut Ui, common: &mut Common) {
@@ -1294,6 +1303,25 @@ impl Workspace {
         let bytes = export(format, self.editor.doc(), self.sheet.config(), &self.project.meta)?;
         write_atomic(path, &bytes)
     }
+}
+
+/// A little window with its sidebar, filled in while that is showing.
+fn sidebar_button(ui: &mut Ui, p: &Palette, on: bool) -> Response {
+    let icon = IdSalt::new("sidebar");
+    let button = Button::new(Atom::custom(icon, vec2(17.0, 13.0))).frame_when_inactive(false);
+    let button = button.atom_ui(ui);
+    if let Some(rect) = button.rect(icon) {
+        let side = rect.with_max_x(rect.left() + 6.0);
+        if on {
+            ui.painter().rect_filled(side, CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, p.faint);
+        }
+        let line = Stroke::new(1.2, p.ink);
+        ui.painter().rect_stroke(rect, 3, line, StrokeKind::Middle);
+        ui.painter().vline(side.right(), rect.y_range(), line);
+    }
+    let name = if on { "Hide sidebar" } else { "Show sidebar" };
+    button.response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    button.response.on_hover_text(format!("{name} (Ctrl+\\)"))
 }
 
 fn config(project: &Project, common: &mut Common) -> Config {

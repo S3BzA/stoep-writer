@@ -571,8 +571,8 @@ pub fn show_slides(ctx: &Context, common: &mut Common, medium: Medium, at: &mut 
                 let mut never = !*greets;
                 let what = if medium == Medium::Prose { "prose project" } else { "book" };
                 let about = format!(
-                    "It opens with every {what} until you tick this. You can always find it at \
-                     the top of the window."
+                    "It opens with every {what} until you tick this. You can always find it under \
+                     More, at the top of the window."
                 );
                 if ui.checkbox(&mut never, "Don’t show again").on_hover_text(about).changed() {
                     *greets = !never;
@@ -665,7 +665,7 @@ const TOPICS: [Topic; 9] = [
             ),
             (
                 "Open the guide with F1.",
-                "Screenplays have a cheat sheet that stays open while you write. Books and prose \
+                "It is also under More, at the top. Screenplays have a cheat sheet that stays open while you write. Books and prose \
                  have a Formatting Guide: a few slides showing what each option is for.",
             ),
             (
@@ -820,10 +820,9 @@ const TOPICS: [Topic; 9] = [
             ("EPUB", "For reading a book on a phone or e-reader."),
             (
                 "Share a picture.",
-                "Select a few lines, then click Share at the top, or right-click them. In a \
-                 small window, it is under Export. Choose a shape and colour, and save the \
-                 picture or copy it to post online. With nothing selected, it takes the whole \
-                 poem, or the paragraph with the cursor.",
+                "Select a few lines, then click Share at the top, or right-click them. Choose a \
+                 shape and colour, and save the picture or copy it to post online. With nothing \
+                 selected, it takes the whole poem, or the paragraph with the cursor.",
             ),
         ],
     },

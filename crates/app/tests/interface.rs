@@ -57,6 +57,14 @@ impl Rig {
         self.settle();
     }
 
+    /// Chooses something from the menu at the top of a project.
+    fn more(&mut self, item: &str) {
+        self.click("More");
+        // Its shortcut is part of what it is called.
+        self.screen.get_all_by_label_contains(item).last().unwrap().click();
+        self.settle();
+    }
+
     fn has(&self, label: &str) -> bool {
         self.screen.query_all_by_label_contains(label).next().is_some()
     }
@@ -723,7 +731,7 @@ fn help_explains_saving_and_the_rest() {
 fn the_cheat_sheet_stays_open_while_writing() {
     let mut rig = Rig::new();
     rig.start("Screenplay", "Sheet");
-    rig.click("Cheat sheet");
+    rig.more("Cheat sheet");
     rig.write("int. shed - day\nDust.");
     assert!(rig.has("Screenplay cheat sheet") && rig.has("Good habits"));
     assert!(rig.manuscript("Sheet").ends_with("INT. SHED - DAY\n\nDust.\n"));
@@ -801,7 +809,7 @@ fn the_formatting_guide_greets_books_until_told_not_to() {
     let mut rig = rig.restart();
     rig.click("Karoo");
     assert!(!rig.has("1 of 7"));
-    rig.click("Formatting Guide");
+    rig.more("Formatting Guide");
     assert!(rig.has("1 of 7"));
     rig.click("Close");
 
@@ -1275,17 +1283,36 @@ fn projects_can_mix_languages() {
     assert!(details.contains("Umbhali") && details.contains("isizulu"), "{details}");
 }
 
-/// Wherever the Share button appears, it leaves room for the others.
 #[test]
-fn the_share_button_covers_nothing() {
-    let mut rig = Rig::sized(vec2(977.0, 600.0));
-    rig.start("Book", "A Rather Long Name for a Book");
-    rig.shot("s4-share-narrowest");
-    assert!(rig.has("Share"));
-    rig.click("Plan");
-    rig.click("Back to writing");
-    rig.click("Hide sidebar");
-    assert!(rig.has("Show sidebar"));
+fn the_title_sits_between_the_buttons() {
+    for (width, title) in [(1240.0, "A Rather Long Name for a Book"), (720.0, "Karoo")] {
+        let mut rig = Rig::sized(vec2(width, 600.0));
+        rig.start("Book", title);
+        rig.shot(&format!("b0-bar-{width}"));
+        let place = |rig: &Rig, label: &str| rig.screen.get_by_label(label).rect();
+        let middle = place(&rig, title).center().x;
+        assert!(width < 1000.0 || (middle - width / 2.0).abs() < 1.0, "{middle}");
+        let mut last = place(&rig, "‹  Projects").right();
+        for name in ["Hide sidebar", title, "Plan", "Focus", "Share", "Export", "More"] {
+            let place = place(&rig, name);
+            assert!(place.left() >= last, "{name} at {width}");
+            last = place.right();
+        }
+        assert!(last <= width);
+        rig.click("Plan");
+        rig.click("Back to writing");
+        rig.click("Hide sidebar");
+        assert!(rig.has("Show sidebar"));
+        rig.click("More");
+        rig.shot(&format!("b1-more-{width}"));
+        rig.key(Modifiers::NONE, Key::Escape);
+        rig.more("About this project");
+        rig.click("Done");
+        rig.more("Find and replace");
+        assert!(rig.has("Replace all"));
+        rig.more("Preferences");
+        assert!(rig.has("Charcoal"));
+    }
 }
 
 #[test]
@@ -1312,10 +1339,8 @@ fn a_quote_is_shared_from_the_right_click_menu() {
     rig.write(" Or");
     assert!(rig.manuscript("Karoo").contains("Or"));
 
-    // A whole chapter is too much, and says so. A small window has no room
-    // for the button at the top.
+    // A whole chapter is too much, and says so.
     rig.write(&"Nobody had ever fixed the clock above the stove. ".repeat(60));
-    rig.lacks("Share");
     rig.click("Export");
     rig.shot("s3-export");
     rig.click("Picture");
@@ -1398,7 +1423,7 @@ fn a_small_window_still_works() {
     rig.key(CTRL, Key::Comma);
     rig.shot("71-small-preferences");
     rig.key(Modifiers::NONE, Key::Escape);
-    rig.click("Cheat sheet");
+    rig.more("Cheat sheet");
     rig.shot("72-small-cheat-sheet");
     rig.click("‹  Projects");
     rig.click("Help");
@@ -1411,7 +1436,7 @@ fn a_small_window_still_works() {
     rig.click("Create");
     rig.shot("73c-small-greeting");
     rig.click("Close");
-    rig.click("Formatting Guide");
+    rig.more("Formatting Guide");
     rig.shot("74-small-slides");
     rig.click("Close");
     rig.click("Small book");
