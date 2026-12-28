@@ -5,6 +5,7 @@ use crate::language::Language;
 use crate::model::{BlockKind, Document, count_words};
 use crate::proof::words;
 
+pub mod fun;
 pub mod habit;
 pub mod people;
 mod speech;

@@ -3,7 +3,8 @@
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align2, Button, Color32, FontId, Id, Label, Pos2, Rect, RichText, Sense, Ui, Vec2, pos2, vec2,
+    Align2, Button, Color32, FontId, Id, Label, Pos2, Rect, Response, RichText, Sense, Ui, Vec2,
+    WidgetText, pos2, vec2,
 };
 use stoep_core::language::Language;
 use stoep_core::model::{Block, Document};
@@ -126,6 +127,10 @@ impl Words {
         self.often.iter().enumerate().filter(move |(_, w)| names || !w.is_name).take(CLOUD)
     }
 
+    pub fn has_cloud(&self, names: bool) -> bool {
+        self.cloud(names).count() >= 5
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -135,7 +140,7 @@ impl Words {
         asks: &mut Vec<Ask>,
     ) {
         topic(ui, "Word cloud", "What the book talks about. Click a word to find it in the text.");
-        if self.cloud(chosen.names).count() < 5 {
+        if !self.has_cloud(chosen.names) {
             ui.weak("This needs a few more words.");
         } else {
             self.show_cloud(ui, chosen.names, p, asks);
@@ -160,7 +165,6 @@ impl Words {
             });
         }
         if !self.echoes.is_empty() {
-            ui.spacing_mut().button_padding.x = 0.0;
             topic(ui, "Echoes", "Unusual words that come back within a few lines.");
             for echo in &self.echoes {
                 let mut job = LayoutJob::default();
@@ -168,8 +172,7 @@ impl Words {
                     let ink = if i % 2 == 1 { p.accent } else { p.faint };
                     job.append(piece, 0.0, TextFormat::simple(serif(16.0), ink));
                 }
-                let link = Button::new(job).frame_when_inactive(false).wrap();
-                let link = ui.add(link).on_hover_text(chapter_name(text, echo.chapter));
+                let link = passage(ui, job).on_hover_text(chapter_name(text, echo.chapter));
                 if link.clicked() {
                     asks.push(Ask::Show(echo.again));
                 }
@@ -178,17 +181,15 @@ impl Words {
 
         topic(ui, "First and last lines", "How each chapter opens, or how it ends.");
         ui.horizontal(|ui| {
-            ui.spacing_mut().button_padding.x = 10.0;
             choices(ui, &mut chosen.last_lines, &[(false, "First lines"), (true, "Last lines")]);
         });
         ui.add_space(6.0);
-        ui.spacing_mut().button_padding.x = 0.0;
         let shown = if chosen.all_lines { self.lines.len() } else { FEW };
         for (chapter, lines) in self.lines.iter().take(shown) {
             let (line, spot) = &lines[usize::from(chosen.last_lines)];
             ui.add(Label::new(RichText::new(chapter_name(text, *chapter)).small().weak()));
             let line = RichText::new(line).font(serif(16.0));
-            if ui.add(Button::new(line).frame_when_inactive(false).wrap()).clicked() {
+            if passage(ui, line).clicked() {
                 asks.push(Ask::Show(*spot));
             }
             ui.add_space(4.0);
@@ -221,7 +222,7 @@ impl Words {
                     word_box(galley.size())
                 })
                 .collect();
-            let places = cloud::place(&boxes, width);
+            let places = cloud::place(&boxes, width, cloud::FLAT);
             let all = cloud::bounds(&places);
             let placed = words.iter().zip(sizes).zip(places);
             let words = placed.filter_map(|(((i, _), size), at)| Some((*i, size, at?))).collect();
@@ -299,6 +300,15 @@ pub fn word_ink(rank: usize, p: &Palette) -> Color32 {
 
 fn write(ui: &Ui, middle: Pos2, word: &str, size: f32, ink: Color32) {
     ui.painter().text(middle, Align2::CENTER_CENTER, word, serif(size), ink);
+}
+
+/// Words from the book across the full width, which can be clicked.
+pub fn passage(ui: &mut Ui, words: impl Into<WidgetText>) -> Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding.x = 0.0;
+        ui.add(Button::new(words.into()).frame_when_inactive(false).wrap())
+    })
+    .inner
 }
 
 fn piece(block: &Block, start: usize, end: usize) -> String {

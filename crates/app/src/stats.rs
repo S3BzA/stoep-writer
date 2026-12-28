@@ -16,13 +16,14 @@ use stoep_core::stats::{Spot, Text};
 
 use crate::pattern::{self, Fade};
 use crate::theme::Palette;
-use crate::widgets::{number, primary, quiet, title};
+use crate::widgets::{count, number, primary, quiet, title};
 
-mod cloud;
+pub mod cloud;
+mod fun;
 mod habit;
 mod people;
 mod shape;
-mod words;
+pub mod words;
 
 /// Widest the sheet gets, and what stays free around it.
 const SHEET: f32 = 800.0;
@@ -39,6 +40,8 @@ pub enum Ask {
     AddCharacter(String),
     /// Open the window about the project, with its target.
     Details,
+    /// Make a picture of the word cloud.
+    Share,
     /// Look for this in the whole book, starting at a spot.
     Find(String, Spot),
 }
@@ -49,10 +52,11 @@ enum Part {
     People,
     Words,
     Habit,
+    Fun,
 }
 
 impl Part {
-    const ALL: [Self; 4] = [Self::Shape, Self::People, Self::Words, Self::Habit];
+    const ALL: [Self; 5] = [Self::Shape, Self::People, Self::Words, Self::Habit, Self::Fun];
 
     /// On its button, and above it on the sheet.
     fn names(self) -> (&'static str, &'static str) {
@@ -61,6 +65,7 @@ impl Part {
             Self::People => ("People", "The people"),
             Self::Words => ("Words", "Your words"),
             Self::Habit => ("Habit", "Your writing habit"),
+            Self::Fun => ("Fun", "Just for fun"),
         }
     }
 }
@@ -78,8 +83,16 @@ pub struct Stats {
     people: people::People,
     words: Option<words::Words>,
     chosen: words::Choices,
+    fun: Option<fun::Fun>,
     /// Scroll to this part on the next frame.
     go: Option<Part>,
+}
+
+/// What a picture of the book shows.
+#[derive(Clone)]
+pub struct Cloud {
+    pub words: Vec<(String, usize)>,
+    pub figures: String,
 }
 
 impl Stats {
@@ -92,6 +105,7 @@ impl Stats {
             let languages = &project.meta.languages;
             let tally = Tally::new(&self.text, &self.names, languages);
             self.shape = shape::Shape::new(&self.text);
+            self.fun = Some(fun::Fun::new(&self.text, &tally, editor.doc()));
             self.words = Some(words::Words::new(&self.text, &tally, editor.doc(), languages));
             self.noted = None;
             self.read = Some(now);
@@ -101,6 +115,27 @@ impl Stats {
             self.people = people::People::new(&self.text, &self.names, &project.notes);
             self.noted = Some(noted);
         }
+    }
+
+    /// The words for a picture, most used first and with how often, and a line
+    /// of figures. `None` if there are too few.
+    pub fn picture(&mut self, editor: &Editor, project: &Project) -> Option<Cloud> {
+        self.update(editor, project);
+        let words = self.words.as_ref().filter(|w| w.has_cloud(self.chosen.names))?;
+        let (total, chapters) = (self.text.word_count(), self.text.chapters.len());
+        let (minutes, _) = stoep_core::stats::fun::minutes(total);
+        Some(Cloud {
+            words: words
+                .cloud(self.chosen.names)
+                .map(|(_, used)| (used.word.clone(), used.count))
+                .collect(),
+            figures: format!(
+                "{}  ·  {}  ·  {} to read",
+                count(total, "word", "words"),
+                count(chapters, "chapter", "chapters"),
+                fun::hours(minutes)
+            ),
+        })
     }
 
     pub fn show(
@@ -163,8 +198,8 @@ impl Stats {
             } else {
                 format!(
                     "{} in {}",
-                    crate::widgets::count(words, "word", "words"),
-                    crate::widgets::count(chapters, "chapter", "chapters")
+                    count(words, "word", "words"),
+                    count(chapters, "chapter", "chapters")
                 )
             });
         });
@@ -184,6 +219,12 @@ impl Stats {
                 Part::Habit => {
                     let words = self.text.word_count();
                     habit::show(ui, &project.progress, words, project.meta.target, p, asks);
+                }
+                Part::Fun => {
+                    if let (Some(fun), Some(words)) = (&self.fun, &self.words) {
+                        let can_share = words.has_cloud(self.chosen.names);
+                        fun.show(ui, &self.text, can_share, p, asks);
+                    }
                 }
                 Part::Words => {
                     if let Some(words) = &mut self.words {
@@ -215,11 +256,13 @@ fn tiles(ui: &mut Ui, tiles: &[(String, String)], p: &Palette) {
     let columns = if ui.available_width() < 480.0 { 2 } else { 3 };
     for row in tiles.chunks(columns) {
         ui.columns(columns, |cells| {
-            for (ui, (figure, about)) in cells.iter_mut().zip(row) {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(title(figure, 28.0).color(p.accent));
-                ui.add(egui::Label::new(RichText::new(about).weak()).wrap().halign(Align::LEFT));
-                ui.add_space(10.0);
+            for (cell, (figure, about)) in cells.iter_mut().zip(row) {
+                cell.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(title(figure, 28.0).color(p.accent));
+                    ui.add(egui::Label::new(RichText::new(about).weak()).wrap());
+                    ui.add_space(10.0);
+                });
             }
         });
     }

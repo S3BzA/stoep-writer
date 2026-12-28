@@ -1771,3 +1771,34 @@ fn with_target(rig: Rig, target: usize) -> Rig {
     rig.shot(&format!("s4-target-{target}"));
     rig
 }
+
+#[test]
+fn stats_end_with_some_fun() {
+    let mut rig = with_novel(vec2(1240.0, 5400.0), "");
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("to read aloud") && rig.has("The Old Man and the Sea"));
+    rig.shot("s5-fun");
+    rig.click("Show all 16");
+    assert!(rig.has("Show fewer"));
+    rig.click("Show fewer");
+    // The picture can be opened from here and from the top.
+    rig.click("Share as a picture");
+    assert!(rig.has("Save picture…"));
+    rig.lacks("As written");
+    rig.lacks("On the left");
+    rig.key(Modifiers::NONE, Key::Escape);
+    assert!(rig.has("The shape of the book"), "only the window on top closes");
+    rig.click("Share");
+    assert!(rig.has("Save picture…"));
+    rig.click("Cancel");
+    // A part of the page is a click away in a window of the usual size.
+    let Rig { screen, home } = rig;
+    drop(screen);
+    let mut rig = Rig::at(home, vec2(1240.0, 860.0));
+    rig.click("The Long Dry");
+    rig.key(Modifiers::NONE, Key::F3);
+    rig.click("Fun");
+    rig.shot("s5-jump");
+    rig.click("Share");
+    rig.shot("s5-share");
+}

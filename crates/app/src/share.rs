@@ -1,4 +1,5 @@
-//! Turns a poem or a few lines of a book into a picture to post online.
+//! Turns a poem, a few lines of a book, or the words it uses most into a
+//! picture to post online.
 
 use std::sync::Arc;
 
@@ -17,6 +18,9 @@ use stoep_core::model::{Block, BlockKind, Ch, Medium, Style, count_words, plain}
 use crate::app::Common;
 use crate::pattern;
 use crate::picture::Picture;
+use crate::stats::Cloud;
+use crate::stats::cloud;
+use crate::stats::words::{word_box, word_ink};
 use crate::theme::{DarkTone, LightTone, Palette, Tone};
 use crate::typefaces::page_font;
 use crate::widgets::{choices, dialog, field, primary, quiet};
@@ -115,6 +119,26 @@ struct Card {
     name: String,
 }
 
+impl Card {
+    fn new(title: &str, name: &str, centred: bool, common: &Common) -> Self {
+        let settings = &common.settings;
+        let of_the_application = if common.palette.dark {
+            Colour::Dark(settings.dark)
+        } else {
+            Colour::Light(settings.light)
+        };
+        let look = settings.share;
+        Self {
+            size: look.size,
+            pattern: look.pattern,
+            colour: look.colour.unwrap_or(of_the_application),
+            centred,
+            title: title.trim().to_owned(),
+            name: name.trim().to_owned(),
+        }
+    }
+}
+
 /// A paragraph as it appears in a picture.
 struct Part {
     chars: Vec<Ch>,
@@ -127,6 +151,8 @@ struct Part {
 
 pub struct Share {
     blocks: Vec<Block>,
+    /// A word cloud instead of the blocks.
+    cloud: Option<Cloud>,
     medium: Medium,
     card: Card,
     /// The writer has chosen a colour.
@@ -155,32 +181,43 @@ impl Share {
         if words == 0 {
             return None;
         }
-        let settings = &common.settings;
-        let of_the_application = if common.palette.dark {
-            Colour::Dark(settings.dark)
-        } else {
-            Colour::Light(settings.light)
-        };
-        let look = settings.share;
-        Some(Self {
-            card: Card {
-                size: look.size,
-                pattern: look.pattern,
-                colour: look.colour.unwrap_or(of_the_application),
-                // A short quote looks best in the middle. A poem is left as
-                // its writer set it.
-                centred: medium == Medium::Novel && blocks.len() == 1 && words <= 45,
-                title: title.trim().to_owned(),
-                name: name.trim().to_owned(),
-            },
-            picked: false,
+        // A short quote looks best in the middle. A poem is left as its
+        // writer set it.
+        let centred = medium == Medium::Novel && blocks.len() == 1 && words <= 45;
+        let card = Card::new(title, name, centred, common);
+        Some(Self::with(blocks, None, medium, card, definitions))
+    }
+
+    /// A picture of the words a book uses most.
+    pub fn of_book(
+        cloud: Cloud,
+        title: &str,
+        name: &str,
+        definitions: FontDefinitions,
+        common: &Common,
+    ) -> Self {
+        let card = Card::new(title, name, true, common);
+        Self::with(Vec::new(), Some(cloud), Medium::Novel, card, definitions)
+    }
+
+    fn with(
+        blocks: Vec<Block>,
+        cloud: Option<Cloud>,
+        medium: Medium,
+        card: Card,
+        definitions: FontDefinitions,
+    ) -> Self {
+        Self {
             blocks,
+            cloud,
             medium,
+            card,
+            picked: false,
             fonts: fonts(&definitions),
             definitions,
             made: None,
             preview: None,
-        })
+        }
     }
 
     fn parts(&self) -> Vec<Part> {
@@ -239,7 +276,7 @@ impl Share {
     /// Sets the words in letters of this size: each part with its place from
     /// the top, the height of it all, and whether a line had to be broken.
     fn set(&mut self, parts: &[Part], size: f32, width: f32, ink: Color32) -> Words {
-        let mut words = Words { parts: Vec::new(), height: 0.0, broken: false };
+        let mut words = Words::default();
         for part in parts {
             let size = size * part.scale;
             let height = (size * 1.42).round();
@@ -262,6 +299,53 @@ impl Share {
             words.height += galley.size().y;
             words.parts.push((top, part.align, galley));
         }
+        words
+    }
+
+    /// Scatters the words of a cloud as large as they fit, with the figures
+    /// below them.
+    fn scatter(&mut self, cloud: &Cloud, room: Vec2, p: &Palette) -> Words {
+        const FIGURES: f32 = 26.0;
+        let mut words = Words::default();
+        let line = |text: &str, size: f32, ink: Color32| {
+            LayoutJob::single_section(text.to_owned(), format(Style::PLAIN, size, size * 1.4, ink))
+        };
+        let mut figures = line(&cloud.figures, FIGURES, p.faint);
+        figures.halign = Align::Center;
+        figures.wrap.max_width = room.x;
+        let figures = self.fonts.with_pixels_per_point(1.0).layout_job(figures);
+        let high = room.y - figures.size().y - 48.0;
+        let counts: Vec<usize> = cloud.words.iter().map(|(_, n)| *n).collect();
+        for scale in (4..=22).rev().map(|n| n as f32 / 10.0) {
+            let mut galleys = Vec::new();
+            for (rank, ((word, _), size)) in
+                cloud.words.iter().zip(cloud::sizes(&counts, scale)).enumerate()
+            {
+                let job = line(word, size.round(), word_ink(rank, p));
+                galleys.push(self.fonts.with_pixels_per_point(1.0).layout_job(job));
+            }
+            let boxes: Vec<Vec2> = galleys.iter().map(|g| word_box(g.size())).collect();
+            let places = cloud::place(&boxes, room.x, (high / room.x).clamp(cloud::FLAT, 1.2));
+            let all = cloud::bounds(&places);
+            let is_whole = places.iter().all(Option::is_some);
+            // The smallest has to do, even if a very long word is left out.
+            if (all.height() > high || !is_whole) && scale > 0.4 {
+                continue;
+            }
+            let down = vec2(0.0, -all.top());
+            words.scattered = places
+                .into_iter()
+                .zip(galleys)
+                .filter_map(|(place, galley)| {
+                    let corner = place?.center().to_vec2() - galley.size() / 2.0 + down;
+                    Some((corner.round(), galley))
+                })
+                .collect();
+            words.height = all.height().round() + 48.0;
+            break;
+        }
+        words.parts.push((words.height, Align::Center, figures.clone()));
+        words.height += figures.size().y;
         words
     }
 
@@ -309,7 +393,7 @@ impl Share {
         let largest = if self.medium == Medium::Screenplay { 44.0 } else { LARGEST };
         let sizes = ((SMALLEST as u32)..=(largest as u32)).rev().step_by(4).map(|s| s as f32);
         let mut words = None;
-        for size in sizes {
+        for size in sizes.take_while(|_| self.cloud.is_none()).collect::<Vec<_>>() {
             let tried = self.set(&parts, size, room.x, p.ink);
             if tried.height + credit_height > room.y {
                 continue;
@@ -321,6 +405,10 @@ impl Share {
             if good {
                 break;
             }
+        }
+        if let Some(cloud) = self.cloud.clone() {
+            let room = vec2(room.x, room.y - credit_height);
+            words = Some(self.scatter(&cloud, room, &p));
         }
         let words = words?;
 
@@ -370,6 +458,9 @@ impl Share {
         let mut text = |galley: Arc<Galley>, x: f32, y: f32| {
             shapes.push(Shape::Text(TextShape::new(pos2(x, y), galley, p.ink)));
         };
+        for (corner, galley) in words.scattered {
+            text(galley, (whole.x / 2.0).round() + corner.x, top + corner.y);
+        }
         for (down, align, galley) in words.parts {
             text(galley, place(align), top + down);
         }
@@ -527,21 +618,26 @@ impl Share {
             choices(ui, &mut self.card.pattern, &[(true, "Pattern"), (false, "Solid colour")]);
         });
         ui.add_space(6.0);
-        ui.weak("Text");
-        ui.horizontal(|ui| {
-            let as_written =
-                if self.medium == Medium::Novel { "On the left" } else { "As written" };
-            choices(ui, &mut self.card.centred, &[(false, as_written), (true, "Centred")]);
-        });
-        ui.add_space(6.0);
+        if self.cloud.is_none() {
+            ui.weak("Text");
+            ui.horizontal(|ui| {
+                let as_written =
+                    if self.medium == Medium::Novel { "On the left" } else { "As written" };
+                choices(ui, &mut self.card.centred, &[(false, as_written), (true, "Centred")]);
+            });
+            ui.add_space(6.0);
+        }
         field(ui, "Title", &mut self.card.title, "Not shown");
         field(ui, "Written by", &mut self.card.name, "Not shown");
     }
 }
 
 /// The words of a picture, ready to be drawn.
+#[derive(Default)]
 struct Words {
     parts: Vec<(f32, Align, Arc<Galley>)>,
+    /// Those of a cloud, each at its place from the middle of the top.
+    scattered: Vec<(Vec2, Arc<Galley>)>,
     height: f32,
     broken: bool,
 }
@@ -696,6 +792,43 @@ mod tests {
                     png,
                 )
                 .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_cloud_fills_every_shape() {
+        let words = "river Thandi bridge rain road turned Pieter windmill radio stoep looked time \
+                     farmhouse summer water stones coffee winter chairs veld koppies orchard bees \
+                     lantern thunder paraffin oranges letter cupboard gate dogs sky heron";
+        let words: Vec<(String, usize)> =
+            words.split(' ').enumerate().map(|(i, w)| (w.to_owned(), 200 / (i + 1) + 3)).collect();
+        let figures = "26 903 words  ·  16 chapters  ·  1 h 53 min to read".to_owned();
+        let home = tempfile::tempdir().unwrap();
+        let app = App::new(Places::inside(home.path().to_owned()));
+        for (size, few) in [
+            (Size::Square, false),
+            (Size::Portrait, false),
+            (Size::Story, false),
+            (Size::Portrait, true),
+        ] {
+            let mut words = words.clone();
+            words.truncate(if few { 5 } else { words.len() });
+            let count = words.len();
+            let font = FontSet::default_for(Medium::Novel);
+            let definitions = crate::typefaces::definitions(&font, &font, None);
+            let cloud = Cloud { words, figures: figures.clone() };
+            let (title, name) = ("The Long Dry", "Naledi Botha");
+            let mut share = Share::of_book(cloud.clone(), title, name, definitions, app.common());
+            share.card.size = size;
+            let p = share.card.colour.palette();
+            let set = share.scatter(&cloud, vec2(700.0, 600.0), &p);
+            assert_eq!(set.scattered.len(), count, "every word is there");
+            assert!(set.height <= 600.0, "{}", set.height);
+            let png = share.picture().expect("it fits").png().unwrap();
+            if let Some(folder) = std::env::var_os("STOEP_SHOTS") {
+                let file = format!("share-cloud-{size:?}-{count}.png");
+                std::fs::write(std::path::Path::new(&folder).join(file), png).unwrap();
             }
         }
     }

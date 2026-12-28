@@ -367,6 +367,7 @@ impl Workspace {
                     self.update_matches();
                     self.step_matches(1);
                 }
+                stats::Ask::Share => self.share(common),
                 stats::Ask::Details => self.details = true,
                 stats::Ask::OpenNote(at) => self.open_note(ui.ctx(), at, common),
                 stats::Ask::AddCharacter(name) => {
@@ -1334,6 +1335,9 @@ impl Workspace {
     /// Opens the window for making a picture of the selected words. Without
     /// any, it is of the poem, paragraph or speech with the cursor.
     fn share(&mut self, common: &mut Common) {
+        if self.showing == Showing::Stats {
+            return self.share_stats(common);
+        }
         let blocks = &self.editor.doc().blocks;
         let here = self.editor.sel.head.block;
         let medium = self.medium();
@@ -1355,8 +1359,7 @@ impl Workspace {
         } else {
             meta.title.clone()
         };
-        let name = [&meta.author, &common.settings.author].into_iter().find(|n| !n.is_empty());
-        let name = name.cloned().unwrap_or_default();
+        let name = self.shared_name(common);
         let page = common.font(medium);
         let definitions = typefaces::definitions(&page, &page, None);
         self.sharing = Share::new(chosen, medium, &title, &name, definitions, common);
@@ -1364,6 +1367,24 @@ impl Workspace {
             common.say("Select the words you want to share first.");
             self.canvas.reveal(false);
         }
+    }
+
+    /// The same for a picture of the word cloud.
+    fn share_stats(&mut self, common: &mut Common) {
+        let Some(cloud) = self.stats.picture(&self.editor, &self.project) else {
+            return common.say("Write a little more first, so that there are words to show.");
+        };
+        let name = self.shared_name(common);
+        let page = common.font(self.medium());
+        let definitions = typefaces::definitions(&page, &page, None);
+        let title = &self.project.meta.title;
+        self.sharing = Some(Share::of_book(cloud, title, &name, definitions, common));
+    }
+
+    /// Who a picture says it is by.
+    fn shared_name(&self, common: &Common) -> String {
+        let names = [&self.project.meta.author, &common.settings.author];
+        names.into_iter().find(|n| !n.is_empty()).cloned().unwrap_or_default()
     }
 
     fn toggle_guide(&mut self) {
