@@ -9,7 +9,7 @@ use eframe::egui::{
     self, Event, Key, Modifiers, MouseWheelUnit, PointerButton, TouchPhase, Vec2, pos2, vec2,
 };
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use stoep_writer::app::{App, Places};
 use tempfile::TempDir;
 
@@ -1029,6 +1029,95 @@ fn a_project_opens_in_one_window_only() {
     other.get_by_label("Karoo").click();
     other.run_steps(5);
     assert!(other.query_by_label("Export").is_some());
+}
+
+#[test]
+fn words_are_shared_as_a_picture() {
+    let mut rig = Rig::new();
+    rig.start("Prose", "Small Weather");
+    rig.click("Share");
+    assert!(rig.has("Select the words you want to share first"));
+    rig.lacks("Save picture…");
+    rig.key(CTRL, Key::Num1);
+    rig.write("Midlands, January\nAll afternoon the mist\npractises being mountains.\n\n");
+    rig.write("Then rain,\nand the road is gone.");
+    let before = rig.manuscript("Small Weather");
+    rig.click("Share");
+    assert!(rig.has("Share as a picture") && rig.has("The picture"));
+    rig.shot("s0-share");
+    rig.click("Fern");
+    rig.click("Square");
+    rig.click("Solid colour");
+    rig.shot("s1-share-fern");
+
+    rig.screen.get_by_label("Copy").click();
+    let mut copied = None;
+    for _ in 0..4 {
+        rig.screen.step();
+        let commands = &rig.screen.output().platform_output.commands;
+        copied = copied.or(commands.iter().find_map(|c| match c {
+            egui::OutputCommand::CopyImage(image) => Some(image.resolution()),
+            _ => None,
+        }));
+    }
+    assert_eq!(copied, Some([1080, 1080]));
+    rig.settle();
+    rig.lacks("Save picture…");
+
+    // The next one starts out looking the same, and the text is untouched.
+    rig.click("Share");
+    rig.click("Copy");
+    let preferences = std::fs::read_to_string(rig.home.path().join("preferences.toml")).unwrap();
+    assert!(preferences.contains("size = \"square\"") && preferences.contains("fern"));
+    assert_eq!(rig.manuscript("Small Weather"), before);
+}
+
+/// Wherever the Share button appears, it leaves room for the others.
+#[test]
+fn the_share_button_covers_nothing() {
+    let mut rig = Rig::sized(vec2(977.0, 600.0));
+    rig.start("Book", "A Rather Long Name for a Book");
+    rig.shot("s4-share-narrowest");
+    assert!(rig.has("Share"));
+    rig.click("Plan");
+    rig.click("Back to writing");
+    rig.click("Hide sidebar");
+    assert!(rig.has("Show sidebar"));
+}
+
+#[test]
+fn a_quote_is_shared_from_the_right_click_menu() {
+    let mut rig = Rig::sized(vec2(720.0, 480.0));
+    rig.start("Book", "Karoo");
+    rig.write("Dust. Nobody had ever fixed the clock.");
+    rig.screen.event(Event::PointerMoved(pos2(480.0, 250.0)));
+    for pressed in [true, false] {
+        rig.screen.event(Event::PointerButton {
+            pos: pos2(480.0, 250.0),
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    rig.settle();
+    rig.click("Share as a picture…");
+    assert!(rig.has("The picture"));
+    rig.shot("s2-share-small");
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.lacks("The picture");
+    // Esc closed only the window, and typing goes on.
+    rig.write(" Or");
+    assert!(rig.manuscript("Karoo").contains("Or"));
+
+    // A whole chapter is too much, and says so. A small window has no room
+    // for the button at the top.
+    rig.write(&"Nobody had ever fixed the clock above the stove. ".repeat(60));
+    rig.lacks("Share");
+    rig.click("Export");
+    rig.shot("s3-export");
+    rig.click("Picture");
+    assert!(rig.has("too much for one picture"));
+    assert!(rig.screen.get_by_label("Save picture…").accesskit_node().is_disabled());
 }
 
 #[test]

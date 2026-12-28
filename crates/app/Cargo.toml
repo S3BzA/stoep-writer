@@ -13,6 +13,7 @@ chrono = "0.4.46"
 directories = "6.0.0"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11", "clipboard"] }
 egui = "0.38.1"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 open = "5.4.5"
 rfd = "0.18.0"
 stoep-core = { path = "../core" }

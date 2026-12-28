@@ -87,6 +87,8 @@ pub enum Ask {
     Zoom(Zoom),
     /// Comment on the selection.
     Comment,
+    /// Make a picture of the selected words, or of those around the cursor.
+    Share,
     OpenComment(u32),
 }
 
@@ -593,6 +595,10 @@ impl Canvas {
         let about = if has_selection { "Add a comment" } else { "Comment on this paragraph" };
         if ui.add(egui::Button::new(about).shortcut_text("Ctrl+M")).clicked() {
             asks.push(Ask::Comment);
+            ui.close();
+        }
+        if ui.button("Share as a picture…").clicked() {
+            asks.push(Ask::Share);
             ui.close();
         }
         ui.menu_button("Format as", |ui| {

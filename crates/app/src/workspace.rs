@@ -1,6 +1,6 @@
 //! An open project: the page, with the outline and notes around it.
 
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::path::Path;
 
 use anyhow::Result;
@@ -26,7 +26,9 @@ use crate::guides;
 use crate::library::{OWN_AUTHOR, page_choices};
 use crate::planner::{self, PLAN_ZOOM, Planner};
 use crate::settings::{PAGE_ZOOM, Zoom};
+use crate::share::Share;
 use crate::theme::serif;
+use crate::typefaces;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
 
 mod comments;
@@ -34,6 +36,8 @@ mod comments;
 /// Seconds of quiet before the text is saved or checked.
 const SAVE_AFTER: f64 = 1.5;
 const CHECK_AFTER: f64 = 0.35;
+/// The width of window with room for the Share button at the top.
+const SHARE_FROM: f32 = 960.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
@@ -85,6 +89,7 @@ pub struct Workspace {
     naming: bool,
     details: bool,
     exporting: bool,
+    sharing: Option<Share>,
     /// The cheat sheet or the slides, and which slide.
     guide: Option<usize>,
     find: Option<Find>,
@@ -131,6 +136,7 @@ impl Workspace {
             naming: false,
             details: false,
             exporting: false,
+            sharing: None,
             guide: common.settings.greets(project.meta.medium).is_some_and(|on| *on).then_some(0),
             find: None,
             project,
@@ -404,6 +410,12 @@ impl Workspace {
 
         self.details_dialog(&ctx, common);
         self.export_dialog(&ctx, common);
+        if let Some(share) = &mut self.sharing
+            && !share.show(&ctx, common)
+        {
+            self.sharing = None;
+            self.canvas.reveal(false);
+        }
         self.show_guide(&ctx, common);
         self.background(&ctx, common);
         leave && self.save_and_tell(common)
@@ -412,6 +424,7 @@ impl Workspace {
     fn answer(&mut self, ctx: &Context, ask: Ask, common: &mut Common) {
         match ask {
             Ask::Comment => self.add_comment(ctx, common),
+            Ask::Share => self.share(common),
             Ask::OpenComment(id) => self.open_comment(ctx, id),
             Ask::Zoom(zoom) => {
                 common.settings.zoom = zoom.from(common.settings.zoom, &PAGE_ZOOM);
@@ -481,6 +494,7 @@ impl Workspace {
         // Esc first closes what is open on top, then leaves focus mode.
         let busy = self.details
             || self.exporting
+            || self.sharing.is_some()
             || self.guide.is_some()
             || common.preferences_open
             || egui::Popup::is_any_open(ctx);
@@ -514,6 +528,12 @@ impl Workspace {
                 }
                 if quiet(ui, "Export").clicked() {
                     self.exporting = true;
+                }
+                // In a small window, it is still under Export.
+                if ui.ctx().content_rect().width() >= SHARE_FROM
+                    && quiet(ui, "Share").on_hover_text("A picture of your words to post").clicked()
+                {
+                    self.share(common);
                 }
                 if quiet(ui, "Focus").on_hover_text("Only the page (F11)").clicked() {
                     self.plan(false);
@@ -1152,7 +1172,7 @@ impl Workspace {
             return;
         }
         let mut chosen = None;
-        let mut close = false;
+        let (mut close, mut share) = (false, false);
         close |= dialog(ctx, "export", "Export", 400.0, |ui| {
             for format in Format::all_for(self.medium()) {
                 ui.horizontal(|ui| {
@@ -1162,6 +1182,11 @@ impl Workspace {
                     ui.add(egui::Label::new(RichText::new(format.description()).weak()).wrap());
                 });
             }
+            ui.horizontal(|ui| {
+                share = ui.add_sized([110.0, 32.0], Button::new("Picture")).clicked();
+                let about = "A few lines to share online";
+                ui.add(egui::Label::new(RichText::new(about).weak()).wrap());
+            });
             ui.add_space(10.0);
             close |= quiet(ui, "Cancel").clicked();
         });
@@ -1183,8 +1208,46 @@ impl Workspace {
                 }
             }
         }
-        if close {
+        if close || share {
             self.exporting = false;
+            self.canvas.reveal(false);
+        }
+        if share {
+            self.share(common);
+        }
+    }
+
+    /// Opens the window for making a picture of the selected words. Without
+    /// any, it is of the poem, paragraph or speech with the cursor.
+    fn share(&mut self, common: &mut Common) {
+        let blocks = &self.editor.doc().blocks;
+        let here = self.editor.sel.head.block;
+        let medium = self.medium();
+        let mut chosen = self.editor.selected();
+        if chosen.is_empty() {
+            chosen = blocks[passage(blocks, here, medium)].to_vec();
+        }
+        let start = self.editor.sel.range().0.block;
+        let meta = &self.project.meta;
+        // A poem has a title of its own, unless that is in the picture.
+        let title = if medium == Medium::Prose {
+            let is_title = |b: &&Block| b.kind == BlockKind::Chapter && !b.is_blank();
+            if chosen.iter().any(|b| is_title(&b)) {
+                String::new()
+            } else {
+                let above = blocks[..=start].iter().rfind(is_title);
+                above.map_or_else(|| meta.title.clone(), Block::display_text)
+            }
+        } else {
+            meta.title.clone()
+        };
+        let name = [&meta.author, &common.settings.author].into_iter().find(|n| !n.is_empty());
+        let name = name.cloned().unwrap_or_default();
+        let page = common.font(medium);
+        let definitions = typefaces::definitions(&page, &page, None);
+        self.sharing = Share::new(chosen, medium, &title, &name, definitions, common);
+        if self.sharing.is_none() {
+            common.say("Select the words you want to share first.");
             self.canvas.reveal(false);
         }
     }
@@ -1230,6 +1293,27 @@ fn config(project: &Project, common: &mut Common) -> Config {
         title_pages: meta.title_pages,
         title: meta.title.clone(),
         author: meta.author.clone(),
+    }
+}
+
+/// What to share when nothing is selected: the whole poem, a paragraph, or a
+/// speech with the name above it.
+fn passage(blocks: &[Block], here: usize, medium: Medium) -> Range<usize> {
+    match medium {
+        Medium::Prose => {
+            let is_title = |b: &Block| b.kind == BlockKind::Chapter;
+            let start = blocks[..=here].iter().rposition(is_title).unwrap_or(0);
+            let length = blocks[start + 1..].iter().position(is_title);
+            start..length.map_or(blocks.len(), |n| start + 1 + n)
+        }
+        Medium::Screenplay
+            if blocks[here].kind.is_speech() || blocks[here].kind == BlockKind::Character =>
+        {
+            let start = blocks[..=here].iter().rposition(|b| !b.kind.is_speech()).unwrap_or(0);
+            let length = blocks[start + 1..].iter().position(|b| !b.kind.is_speech());
+            start..length.map_or(blocks.len(), |n| start + 1 + n)
+        }
+        _ => here..here + 1,
     }
 }
 

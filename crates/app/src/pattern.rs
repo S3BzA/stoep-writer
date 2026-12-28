@@ -7,10 +7,11 @@ mod motifs;
 
 use eframe::egui::epaint::{PathShape, TessellationOptions, Tessellator, Vertex};
 use eframe::egui::{
-    Color32, ColorImage, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
-    TextureOptions, TextureWrapMode, Vec2, vec2,
+    Color32, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle, TextureOptions,
+    TextureWrapMode, Vec2, vec2,
 };
 
+use crate::picture::Picture;
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,11 +58,7 @@ pub fn paint(painter: &Painter, area: Rect, p: &Palette, fade: Fade) {
             let options =
                 TextureOptions { wrap_mode: TextureWrapMode::Repeat, ..TextureOptions::NEAREST };
             let image = wanted.draw(ctx.input(|i| i.max_texture_side));
-            let tile = ctx.load_texture(
-                "desk-pattern",
-                ColorImage::new(image.size, image.pixels),
-                options,
-            );
+            let tile = ctx.load_texture("desk-pattern", image.image(), options);
             ctx.data_mut(|d| d.insert_temp(id, (wanted, tile.clone())));
             tile
         }
@@ -89,11 +86,12 @@ pub fn paint(painter: &Painter, area: Rect, p: &Palette, fade: Fade) {
     painter.add(mesh);
 }
 
-/// A picture that repeats.
-#[derive(Debug, PartialEq)]
-struct Tile {
-    size: [usize; 2],
-    pixels: Vec<Color32>,
+/// One tile of the pattern of the palette, for a picture. The larger the
+/// scale, the larger everything on it.
+pub fn tile(p: &Palette, scale: f32) -> Option<Picture> {
+    let look =
+        Look { pattern: p.pattern?, line: p.watermark(), desk: p.desk, pixels_per_point: scale };
+    Some(look.draw(8192))
 }
 
 /// Everything that decides what a pattern looks like.
@@ -107,16 +105,12 @@ struct Look {
 
 impl Look {
     /// One tile of the pattern, which fits against itself on every side.
-    fn draw(&self, largest: usize) -> Tile {
+    fn draw(&self, largest: usize) -> Picture {
         let mut pen = Pen::new(self.line, self.desk);
         let size = motifs::draw(&mut pen, self.pattern);
         // Whole pixels, so that tiles meet without a seam.
         let pixels = |v: f32| ((v * self.pixels_per_point).round() as usize).clamp(1, largest);
-        let size_in_pixels = [pixels(size.x), pixels(size.y)];
-        let mut image = Tile {
-            size: size_in_pixels,
-            pixels: vec![self.desk; size_in_pixels[0] * size_in_pixels[1]],
-        };
+        let mut image = Picture::new([pixels(size.x), pixels(size.y)], self.desk);
         let scale = vec2(image.size[0] as f32, image.size[1] as f32) / size;
         let options = TessellationOptions::default();
         let mut tessellator = Tessellator::new(self.pixels_per_point, options, [1, 1], Vec::new());
@@ -124,59 +118,8 @@ impl Look {
         for shape in pen.shapes {
             tessellator.tessellate_shape(shape, &mut mesh);
         }
-        for corners in mesh.indices.as_chunks().0 {
-            fill(
-                &mut image,
-                corners.map(|i: u32| {
-                    let vertex = &mesh.vertices[i as usize];
-                    (vertex.pos.to_vec2() * scale, vertex.color)
-                }),
-            );
-        }
+        image.paint(&mesh, scale, None);
         image
-    }
-}
-
-/// Paints one triangle as a graphics card would.
-fn fill(image: &mut Tile, corners: [(Vec2, Color32); 3]) {
-    let [(a, _), (b, _), (c, _)] = corners;
-    let cross = |u: Vec2, v: Vec2| u.x * v.y - u.y * v.x;
-    let whole = cross(b - a, c - a);
-    if whole.abs() < 1e-6 {
-        return;
-    }
-    let colours = corners.map(|(_, colour)| colour.to_array().map(f32::from));
-    let range = |low: f32, high: f32, size: usize| {
-        let bound = |v: f32| v.clamp(0.0, size as f32) as usize;
-        bound((low - 0.5).ceil())..bound((high + 0.5).floor())
-    };
-    let width = image.size[0];
-    for y in range(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y), image.size[1]) {
-        for x in range(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x), width) {
-            let p = vec2(x as f32 + 0.5, y as f32 + 0.5);
-            // How near each corner is. On an edge between two triangles, only
-            // one of them may count.
-            let share = |from: Vec2, to: Vec2| {
-                let (side, along) =
-                    (cross(to - from, p - from) / whole, (to - from) * whole.signum());
-                let ours = along.y < 0.0 || (along.y == 0.0 && along.x > 0.0);
-                (side > 0.0 || (side == 0.0 && ours)).then_some(side)
-            };
-            let (Some(near_a), Some(near_b), Some(near_c)) =
-                (share(b, c), share(c, a), share(a, b))
-            else {
-                continue;
-            };
-            let over: [f32; 4] = std::array::from_fn(|i| {
-                colours[0][i] * near_a + colours[1][i] * near_b + colours[2][i] * near_c
-            });
-            let pixel = &mut image.pixels[y * width + x];
-            let under = pixel.to_array().map(f32::from);
-            let [r, g, b, _] = std::array::from_fn(|i| {
-                (over[i] + under[i] * (1.0 - over[3] / 255.0)).round() as u8
-            });
-            *pixel = Color32::from_rgb(r, g, b);
-        }
     }
 }
 

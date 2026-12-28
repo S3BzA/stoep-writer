@@ -801,6 +801,12 @@ const TOPICS: [Topic; 9] = [
             ("Word", "For editors and agents. Books always use the manuscript layout here."),
             ("Final Draft", "For screenplays going to co-writers or production."),
             ("EPUB", "For reading a book on a phone or e-reader."),
+            (
+                "Share a picture.",
+                "Select a few lines, then click Share at the top, or right-click them. In a small window, it is under Export. Choose a \
+                 shape and colour, and save the picture or copy it to post online. With nothing \
+                 selected, it takes the whole poem, or the paragraph with the cursor.",
+            ),
         ],
     },
     Topic {

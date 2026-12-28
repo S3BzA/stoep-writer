@@ -2,6 +2,10 @@
 
 What is new in each version of Stoep Writer, newest first. The section for a version becomes the text of its release.
 
+## Unreleased
+
+- **Share** a poem, or a quote from a book or screenplay, as a picture to post online. Select the words and click Share at the top. Choose a square, a portrait or a story, any of the fourteen colour schemes, and the title and name to show.
+
 ## 0.2.0
 
 The first public version. Stoep Writer is a quiet place to write books, screenplays, poetry and prose on Windows 10 and 11. It is free, works offline and needs no account.

@@ -262,6 +262,11 @@ impl App {
         self.common.change_library(to);
     }
 
+    #[cfg(test)]
+    pub fn common(&self) -> &Common {
+        &self.common
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.dress(&ctx);

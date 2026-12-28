@@ -9,6 +9,7 @@ use stoep_core::files::write_atomic;
 use stoep_core::fonts::{BOOK_FONT, SCRIPT_FONT};
 use stoep_core::model::Medium;
 
+use crate::share::Look;
 use crate::theme::{DarkTone, LightTone, Mode, Palette, Tone};
 
 /// How far pages can be zoomed.
@@ -79,6 +80,8 @@ pub struct Settings {
     pub dictionary: Vec<String>,
     /// Where projects live, if not in the usual place.
     pub library: Option<PathBuf>,
+    /// How shared pictures look.
+    pub share: Look,
 }
 
 impl Default for Settings {
@@ -110,6 +113,7 @@ impl Default for Settings {
             welcomed: false,
             dictionary: Vec::new(),
             library: None,
+            share: Look::default(),
         }
     }
 }

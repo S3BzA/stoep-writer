@@ -24,6 +24,15 @@ fn data(face: FaceData) -> Arc<FontData> {
 }
 
 pub fn install(ctx: &Context, serif: &FontSet, page: &FontSet, interface: Option<&FontSet>) {
+    ctx.set_fonts(definitions(serif, page, interface));
+}
+
+/// Which font each family stands for.
+pub fn definitions(
+    serif: &FontSet,
+    page: &FontSet,
+    interface: Option<&FontSet>,
+) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let mut family = |name: FontFamily, key: &str, face: FaceData| {
@@ -39,5 +48,5 @@ pub fn install(ctx: &Context, serif: &FontSet, page: &FontSet, interface: Option
     if let Some(interface) = interface {
         family(FontFamily::Proportional, "interface", interface.faces[0]);
     }
-    ctx.set_fonts(fonts);
+    fonts
 }

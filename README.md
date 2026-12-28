@@ -50,6 +50,7 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 - **Safety copies** of each project from the last 14 days that you wrote.
 - **Focus mode** hides everything but the page, and daily goals keep you going.
 - **Guides** for screenplay and book formatting, for when you forget what something is for.
+- **Share** a poem or a quote as a picture to post online, in any of the colour schemes.
 - **Exports** to PDF, Word, EPUB and Final Draft.
 - **Fourteen colour schemes**, half light and half dark, and any font you have installed.
 
@@ -65,9 +66,8 @@ It cannot open Word, Scrivener or Final Draft files yet. You can paste text into
 ## Planned
 
 - **More languages.** Spelling and grammar for other languages, besides South African English.
-- **Share.** Turn a poem, or a quote from your book, into a beautiful picture to post online.
 
-There are no dates for these yet.
+There is no date for this yet.
 
 ## Keys
 
