@@ -367,6 +367,7 @@ impl Workspace {
                     self.update_matches();
                     self.step_matches(1);
                 }
+                stats::Ask::Details => self.details = true,
                 stats::Ask::OpenNote(at) => self.open_note(ui.ctx(), at, common),
                 stats::Ask::AddCharacter(name) => {
                     match self.project.add_note(NoteKind::Character, &name) {

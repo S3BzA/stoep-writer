@@ -1630,6 +1630,14 @@ fn with_novel(size: Vec2, tone: &str) -> Rig {
         let file = folder.join(format!("notes/characters/{name}.md"));
         std::fs::write(file, format!("# {name}\n\nSomebody.\n")).unwrap();
     }
+    // Mostly in the mornings of the past year, with a rest now and then.
+    let mut days = "[days]\n".to_owned();
+    for back in (0..300_i64).rev().filter(|n| n % 7 != 3 && n % 31 > 5) {
+        let day = chrono::Local::now().date_naive() - chrono::Duration::days(back);
+        let words = if back % 23 == 0 { -40 } else { 40 + (back * 7919) % 300 };
+        days += &format!("{day} = {words}\n");
+    }
+    std::fs::write(folder.join("progress.toml"), days).unwrap();
     let look = "welcomed = true\nauthor = \"Naledi\"\nguide_on_open = false\n";
     std::fs::write(home.path().join("preferences.toml"), format!("{look}{tone}")).unwrap();
     let mut rig = Rig::at(home, size);
@@ -1724,4 +1732,42 @@ fn stats_show_the_words_of_a_book() {
     assert!(rig.has("2 of "));
     rig.write("X");
     assert!(!rig.manuscript("The Long Dry").contains("rXiver"));
+}
+
+#[test]
+fn stats_show_when_a_book_was_written() {
+    let mut rig = with_novel(vec2(1240.0, 5400.0), "");
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("The past year, day by day") && rig.has("your longest run"));
+    assert!(rig.has("Set a target length to see when"));
+    rig.click("Set a target");
+    rig.click("Done");
+    rig.shot("s4-habit");
+    // With a target there is a date.
+    let rig = with_target(rig, 60_000);
+    assert!(rig.has("which is your pace over the last month, you reach 60"));
+    let rig = with_target(rig, 20_000);
+    assert!(rig.has("You have reached your target"));
+
+    // Today counts from the first word on.
+    let mut rig = Rig::new();
+    rig.start("Book", "Karoo");
+    rig.write("Only five words so far.");
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("of writing in all") && rig.has("1 day"));
+    rig.lacks("your longest run");
+}
+
+fn with_target(rig: Rig, target: usize) -> Rig {
+    let file = rig.folder("The Long Dry").join("project.toml");
+    let Rig { screen, home } = rig;
+    drop(screen);
+    let meta: String = std::fs::read_to_string(&file).unwrap();
+    let kept: Vec<&str> = meta.lines().filter(|l| !l.starts_with("target")).collect();
+    std::fs::write(&file, format!("target = {target}\n{}\n", kept.join("\n"))).unwrap();
+    let mut rig = Rig::at(home, vec2(1240.0, 5400.0));
+    rig.click("The Long Dry");
+    rig.key(Modifiers::NONE, Key::F3);
+    rig.shot(&format!("s4-target-{target}"));
+    rig
 }

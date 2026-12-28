@@ -239,7 +239,7 @@ const ENGLISH: Lists = Lists {
         does doing done down during each either else enough even ever every everyone everything \
         few first for from get gets getting go goes going gone got had has have having he her here hers \
         herself him himself his how however i if in inside into is it its itself just knew know \
-        less let like made make many may maybe me might mine more most much must my myself near \
+        last less let like made make many may maybe me might mine more most much must my myself near \
         neither never next no nobody none nor not nothing now of off often on once one ones only \
         onto or other others our ours ourselves out outside over own perhaps put quite rather \
         really said same saw say says see seen shall she should since so some somebody someone \

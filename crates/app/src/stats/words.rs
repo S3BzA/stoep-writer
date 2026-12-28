@@ -17,6 +17,8 @@ use crate::widgets::{choices, count, number};
 
 /// The most words in the cloud.
 const CLOUD: usize = 70;
+/// How many chapters show their lines at first.
+const FEW: usize = 6;
 /// How wide the sheet is when the cloud is at its full size.
 const FULL: f32 = 720.0;
 
@@ -58,11 +60,13 @@ pub struct Words {
 pub struct Choices {
     pub names: bool,
     last_lines: bool,
+    /// The lines of every chapter, not only of the first few.
+    all_lines: bool,
 }
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { names: true, last_lines: false }
+        Self { names: true, last_lines: false, all_lines: false }
     }
 }
 
@@ -179,7 +183,8 @@ impl Words {
         });
         ui.add_space(6.0);
         ui.spacing_mut().button_padding.x = 0.0;
-        for (chapter, lines) in &self.lines {
+        let shown = if chosen.all_lines { self.lines.len() } else { FEW };
+        for (chapter, lines) in self.lines.iter().take(shown) {
             let (line, spot) = &lines[usize::from(chosen.last_lines)];
             ui.add(Label::new(RichText::new(chapter_name(text, *chapter)).small().weak()));
             let line = RichText::new(line).font(serif(16.0));
@@ -187,6 +192,13 @@ impl Words {
                 asks.push(Ask::Show(*spot));
             }
             ui.add_space(4.0);
+        }
+        if self.lines.len() > FEW {
+            let all = format!("Show all {}", self.lines.len());
+            let label = if chosen.all_lines { "Show fewer" } else { &all };
+            if ui.link(label).clicked() {
+                chosen.all_lines = !chosen.all_lines;
+            }
         }
     }
 

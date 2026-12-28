@@ -19,6 +19,7 @@ use crate::theme::Palette;
 use crate::widgets::{number, primary, quiet, title};
 
 mod cloud;
+mod habit;
 mod people;
 mod shape;
 mod words;
@@ -36,6 +37,8 @@ pub enum Ask {
     Show(Spot),
     OpenNote(usize),
     AddCharacter(String),
+    /// Open the window about the project, with its target.
+    Details,
     /// Look for this in the whole book, starting at a spot.
     Find(String, Spot),
 }
@@ -45,10 +48,11 @@ enum Part {
     Shape,
     People,
     Words,
+    Habit,
 }
 
 impl Part {
-    const ALL: [Self; 3] = [Self::Shape, Self::People, Self::Words];
+    const ALL: [Self; 4] = [Self::Shape, Self::People, Self::Words, Self::Habit];
 
     /// On its button, and above it on the sheet.
     fn names(self) -> (&'static str, &'static str) {
@@ -56,6 +60,7 @@ impl Part {
             Self::Shape => ("Shape", "The shape of the book"),
             Self::People => ("People", "The people"),
             Self::Words => ("Words", "Your words"),
+            Self::Habit => ("Habit", "Your writing habit"),
         }
     }
 }
@@ -176,6 +181,10 @@ impl Stats {
             match part {
                 Part::Shape => self.shape.show(ui, &self.text, p, asks),
                 Part::People => self.people.show(ui, &self.text, p, asks),
+                Part::Habit => {
+                    let words = self.text.word_count();
+                    habit::show(ui, &project.progress, words, project.meta.target, p, asks);
+                }
                 Part::Words => {
                     if let Some(words) = &mut self.words {
                         words.show(ui, &self.text, &mut self.chosen, p, asks);
@@ -199,6 +208,21 @@ fn topic(ui: &mut Ui, name: &str, about: &str) {
 /// The lighter shade of the accent, for whatever stands beside it.
 fn tint(p: &Palette, strength: f32) -> Color32 {
     p.page.lerp_to_gamma(p.accent, strength)
+}
+
+/// Figures side by side, each with a line on what it is.
+fn tiles(ui: &mut Ui, tiles: &[(String, String)], p: &Palette) {
+    let columns = if ui.available_width() < 480.0 { 2 } else { 3 };
+    for row in tiles.chunks(columns) {
+        ui.columns(columns, |cells| {
+            for (ui, (figure, about)) in cells.iter_mut().zip(row) {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(title(figure, 28.0).color(p.accent));
+                ui.add(egui::Label::new(RichText::new(about).weak()).wrap().halign(Align::LEFT));
+                ui.add_space(10.0);
+            }
+        });
+    }
 }
 
 /// Says what a colour means.
