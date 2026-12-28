@@ -448,8 +448,6 @@ fn saved_in(ui: &mut Ui, common: &mut Common, title: &str) {
     });
 }
 
-/// Page size, for books whether to see a manuscript or a paperback, and for
-/// prose what to do with titles.
 /// The language of a project, and any others whose words may turn up in it.
 pub fn language_choices(ui: &mut Ui, meta: &mut Meta) {
     let mut main = meta.language();
@@ -479,6 +477,8 @@ pub fn language_choices(ui: &mut Ui, meta: &mut Meta) {
     }
 }
 
+/// Page size, for books whether to see a manuscript or a paperback, and for
+/// prose what to do with titles.
 pub fn page_choices(ui: &mut Ui, meta: &mut Meta) -> bool {
     let mut changed = false;
     if meta.medium == Medium::Novel {

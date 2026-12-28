@@ -2,11 +2,17 @@
 
 What is new in each version of Stoep Writer, newest first. The section for a version becomes the text of its release.
 
-## Unreleased
+## 0.3.0
+
+Write in Afrikaans and isiZulu as well as English, and share your words as a picture.
 
 - **Afrikaans and isiZulu.** Choose what a project is written in when you start it, or by clicking its title at the top. If you mix languages, you can allow words in the others too. Chapters, title pages and scene headings follow the language. Grammar is still checked in English only.
 - **Share** a poem, or a quote from a book or screenplay, as a picture to post online. Select the words and click Share at the top. Choose a square, a portrait or a story, any of the fourteen colour schemes, and the title and name to show.
 - The links in Help work: **Get the latest** and **Report a problem** open in your browser.
+
+**To install it**, download the file below that ends in `windows-x64.zip`, right-click it, choose Extract All, and open `stoep-writer`. If Windows says that it protected your PC, click More info, then Run anyway. The [front page](https://github.com/S3BzA/stoep-writer#if-windows-warns-you) explains why.
+
+**If you have an older version**, close it, install this one the same way, and delete the old folder. Your projects and preferences are kept somewhere else, so they will be there when you open the new one.
 
 ## 0.2.0
 
