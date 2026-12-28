@@ -1626,6 +1626,10 @@ fn with_novel(size: Vec2, tone: &str) -> Rig {
     std::fs::write(folder.join("manuscript.md"), novel::manuscript()).unwrap();
     let meta = "title = \"The Long Dry\"\nauthor = \"Naledi Botha\"\nmedium = \"novel\"\n";
     std::fs::write(folder.join("project.toml"), meta).unwrap();
+    for name in ["Thandi Mokoena", "Pieter", "Oupa Dawid", "Lindiwe", "Karel"] {
+        let file = folder.join(format!("notes/characters/{name}.md"));
+        std::fs::write(file, format!("# {name}\n\nSomebody.\n")).unwrap();
+    }
     let look = "welcomed = true\nauthor = \"Naledi\"\nguide_on_open = false\n";
     std::fs::write(home.path().join("preferences.toml"), format!("{look}{tone}")).unwrap();
     let mut rig = Rig::at(home, size);
@@ -1640,7 +1644,7 @@ fn stats_show_the_shape_of_a_book() {
     assert!(rig.has("The shape of the book") && rig.has("The longest is"));
     rig.shot("s1-shape");
     // A chapter opens where it starts, and the stats are a key away.
-    rig.screen.get_by_label_contains("Paraffin, ").click();
+    rig.screen.get_all_by_label_contains("Paraffin, ").next().unwrap().click();
     rig.settle();
     rig.lacks("The shape of the book");
     rig.write("Smoke and ");
@@ -1666,4 +1670,35 @@ fn stats_show_the_shape_of_a_book() {
     rig.lacks("Back to writing");
     rig.click("More");
     rig.lacks("Stats");
+}
+
+#[test]
+fn stats_show_who_is_in_the_book() {
+    // Tall enough for all of it.
+    let mut rig = with_novel(vec2(1240.0, 1900.0), "");
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("Not in the book by name: Karel"));
+    // Somebody without a note is noticed, and gets one.
+    rig.lacks("Naledi, ");
+    rig.click("+ Naledi");
+    assert!(rig.has("Naledi, ") && rig.has("Added Naledi to your characters"));
+    rig.lacks("+ Naledi");
+    assert!(rig.folder("The Long Dry").join("notes/characters/Naledi.md").exists());
+    rig.shot("s2-people");
+    rig.screen.get_by_label("Who Lindiwe is with").hover();
+    rig.settle();
+    rig.shot("s2-people-pointed");
+    // A square leads to the name, selected.
+    rig.screen.get_by_label_contains("Lindiwe, A House Remembers, ").click();
+    rig.settle();
+    rig.write("Nomsa");
+    let text = rig.manuscript("The Long Dry");
+    let chapter = &text[text.find("# A House Remembers").unwrap()..];
+    let first = |name: &str| chapter.find(name).unwrap();
+    assert!(first("Nomsa") < first("Lindiwe"), "the first one was replaced");
+    // A name leads to its note.
+    rig.key(Modifiers::NONE, Key::F3);
+    rig.screen.get_by_label_contains("Thandi Mokoena, named").click();
+    rig.settle();
+    assert!(rig.has("Delete"));
 }

@@ -342,13 +342,30 @@ impl Workspace {
 
     fn show_stats(&mut self, ui: &mut Ui, common: &mut Common) {
         let p = common.palette;
-        for ask in self.stats.show(ui, &self.editor, self.vocabulary, &self.project, &p) {
+        for ask in self.stats.show(ui, &self.editor, &self.project, &p) {
             match ask {
                 stats::Ask::Leave => self.turn_to(Showing::Page),
                 stats::Ask::GoTo(block) => {
                     self.turn_to(Showing::Page);
                     self.editor.move_to(Pos::new(block, 0), false);
                     self.canvas.reveal(true);
+                }
+                stats::Ask::Show(spot) => {
+                    self.turn_to(Showing::Page);
+                    let at = |offset| Pos::new(spot.block, offset);
+                    self.editor.select(at(spot.start), at(spot.end));
+                    self.canvas.reveal(true);
+                }
+                stats::Ask::OpenNote(at) => self.open_note(ui.ctx(), at, common),
+                stats::Ask::AddCharacter(name) => {
+                    match self.project.add_note(NoteKind::Character, &name) {
+                        Ok(_) => {
+                            self.vocabulary += 1;
+                            self.counted = None;
+                            common.say(format!("Added {name} to your characters"));
+                        }
+                        Err(e) => common.fail(format!("Could not add it: {e:#}")),
+                    }
                 }
             }
         }

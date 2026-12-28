@@ -1,18 +1,23 @@
 //! The stats of a book: a portrait of it on one long sheet, in which nearly
 //! everything can be clicked to go there.
 
+use std::collections::HashMap;
+
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Response, RichText, Role,
     ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2,
 };
 use stoep_core::editor::Editor;
+use stoep_core::language::Language;
 use stoep_core::project::Project;
-use stoep_core::stats::Text;
+use stoep_core::stats::people::capitalised;
+use stoep_core::stats::{Spot, Text};
 
 use crate::pattern::{self, Fade};
 use crate::theme::Palette;
 use crate::widgets::{number, primary, quiet, title};
 
+mod people;
 mod shape;
 
 /// Widest the sheet gets, and what stays free around it.
@@ -24,54 +29,71 @@ pub enum Ask {
     Leave,
     /// Show the start of a block.
     GoTo(usize),
+    /// Show these words.
+    Show(Spot),
+    OpenNote(usize),
+    AddCharacter(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Shape,
+    People,
 }
 
 impl Part {
-    const ALL: [Self; 1] = [Self::Shape];
+    const ALL: [Self; 2] = [Self::Shape, Self::People];
 
     /// On its button, and above it on the sheet.
     fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Shape => ("Shape", "The shape of the book"),
+            Self::People => ("People", "The people"),
         }
     }
 }
 
 #[derive(Default)]
 pub struct Stats {
-    /// Version of the text and of its names that this was worked out from.
-    seen: Option<(u64, u64)>,
+    /// The version of the text and the languages that `text` was read from.
+    read: Option<(u64, Vec<Language>)>,
     text: Text,
+    /// Words that are always written with a capital, and how often.
+    names: HashMap<String, usize>,
     shape: shape::Shape,
+    /// The titles of the notes that `people` was worked out from.
+    noted: Option<Vec<String>>,
+    people: people::People,
     /// Scroll to this part on the next frame.
     go: Option<Part>,
 }
 
 impl Stats {
-    fn update(&mut self, editor: &Editor, vocabulary: u64, project: &Project) {
-        let now = (editor.version(), vocabulary);
-        if self.seen == Some(now) {
-            return;
+    /// Works out again whatever has changed.
+    fn update(&mut self, editor: &Editor, project: &Project) {
+        let now = (editor.version(), project.meta.languages.clone());
+        if self.read.as_ref() != Some(&now) {
+            self.text = Text::read(editor.doc(), &project.meta.languages);
+            self.names = capitalised(&self.text);
+            self.shape = shape::Shape::new(&self.text);
+            self.noted = None;
+            self.read = Some(now);
         }
-        self.seen = Some(now);
-        self.text = Text::read(editor.doc(), &project.meta.languages);
-        self.shape = shape::Shape::new(&self.text);
+        let noted: Vec<String> = project.notes.iter().map(|n| n.title.clone()).collect();
+        if self.noted.as_ref() != Some(&noted) {
+            self.people = people::People::new(&self.text, &self.names, &project.notes);
+            self.noted = Some(noted);
+        }
     }
 
     pub fn show(
         &mut self,
         ui: &mut Ui,
         editor: &Editor,
-        vocabulary: u64,
         project: &Project,
         p: &Palette,
     ) -> Vec<Ask> {
-        self.update(editor, vocabulary, project);
+        self.update(editor, project);
         let mut asks = Vec::new();
         pattern::paint(ui.painter(), ui.available_rect_before_wrap(), p, Fade::Even);
         self.toolbar(ui, p, &mut asks);
@@ -141,6 +163,7 @@ impl Stats {
             }
             match part {
                 Part::Shape => self.shape.show(ui, &self.text, p, asks),
+                Part::People => self.people.show(ui, &self.text, p, asks),
             }
         }
     }

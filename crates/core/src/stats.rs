@@ -5,6 +5,7 @@ use crate::language::Language;
 use crate::model::{BlockKind, Document, count_words};
 use crate::proof::words;
 
+pub mod people;
 mod speech;
 
 /// The book taken apart once, for everything else to count.
