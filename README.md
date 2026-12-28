@@ -54,14 +54,24 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 - **Exports** to PDF, Word, EPUB and Final Draft.
 - **Fourteen colour schemes**, half light and half dark, and any font you have installed.
 
+It cannot open Word, Scrivener or Final Draft files yet. You can paste text into it.
+
+## A look around
+
+Click a picture to see it larger.
+
 | | |
 | --- | --- |
-| ![A screenplay on dark blue](pictures/script.png) | ![A poem on dark green](pictures/prose.png) |
-| Screenplays | Poetry and prose |
-
-![The first screen, with a card for every project](pictures/first.png)
-
-It cannot open Word, Scrivener or Final Draft files yet. You can paste text into it.
+| ![A screenplay on dark blue](pictures/script.png) | ![A poem on dark green, with lines set in from the edge and centred](pictures/prose.png) |
+| **Screenplays** in the industry layout | **Poetry and prose**, with every gap where you put it |
+| ![A mind map that links characters, places and ideas](pictures/plan.png) | ![A page with three highlighted phrases, and the comments about them in a list](pictures/comments.png) |
+| **Plan** a story as a mind map | **Comments** to come back to later |
+| ![An Afrikaans page with a menu of suggestions for a misspelt word](pictures/spelling.png) | ![A window that turns a poem into a green picture, with choices of shape and colour](pictures/share.png) |
+| **Spelling** in English, Afrikaans and isiZulu | **Share** your words as a picture |
+| ![A cheat sheet open beside a screenplay](pictures/guide.png) | ![A dark page on its own, with one paragraph lit and the rest faded](pictures/focus.png) |
+| **Guides** to formatting while you write | **Focus mode**, for only the page |
+| ![Preferences, with fourteen colour schemes and a choice of fonts](pictures/colours.png) | ![The first screen, with a card for every project](pictures/first.png) |
+| **Colours and fonts** to suit you | **All your projects** in one place |
 
 ## Planned
 
