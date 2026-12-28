@@ -675,7 +675,20 @@ fn help_explains_saving_and_the_rest() {
     rig.click("Help");
     assert!(rig.has("It saves by itself"));
     assert!(rig.has(concat!("Version ", env!("CARGO_PKG_VERSION"))));
-    assert!(rig.has("Get the latest") && rig.has("Report a problem"));
+    for (link, page) in [("Get the latest", "releases"), ("Report a problem", "issues")] {
+        rig.screen.get_by_label(link).click();
+        let mut opened = None;
+        for _ in 0..4 {
+            rig.screen.step();
+            let commands = &rig.screen.output().platform_output.commands;
+            opened = opened.or(commands.iter().find_map(|c| match c {
+                egui::OutputCommand::OpenUrl(link) => Some(link.url.clone()),
+                _ => None,
+            }));
+        }
+        let wanted = format!("https://github.com/S3BzA/stoep-writer/{page}");
+        assert_eq!(opened, Some(wanted));
+    }
     for (n, topic) in [
         "Saving",
         "Formatting",

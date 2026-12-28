@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use eframe::egui::{self, Context, Key, RichText, Ui, ViewportCommand, vec2};
+use eframe::egui::{self, Context, Key, OutputCommand, RichText, Ui, ViewportCommand, vec2};
 use stoep_core::fonts::{Catalogue, FontSet};
 use stoep_core::model::Medium;
 use stoep_core::project::{Library, Project, is_in_project};
@@ -451,6 +451,17 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         Self::ui(self, ui);
+        // eframe leaves links to us. This is not in `Self::ui`, since tests
+        // should not open a browser.
+        let is_link = |c: &mut OutputCommand| matches!(c, OutputCommand::OpenUrl(_));
+        let links: Vec<_> = ui.output_mut(|o| o.commands.extract_if(.., is_link).collect());
+        for link in links {
+            if let OutputCommand::OpenUrl(link) = link
+                && open::that_detached(&link.url).is_err()
+            {
+                self.common.fail(format!("Could not open your browser. The page is {}", link.url));
+            }
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
