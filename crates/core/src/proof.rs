@@ -136,6 +136,10 @@ impl Speller {
     fn is_start(&self, part: &str) -> bool {
         matches!(self, Self::List(list) if list.is_start(part))
     }
+
+    fn knows_shortened(&self, part: &str) -> bool {
+        matches!(self, Self::List(list) if list.knows_shortened(part))
+    }
 }
 
 /// Spelling in all the languages of a project at once, since many people mix
@@ -168,6 +172,13 @@ impl Spelling {
             && self.0.iter().any(|s| {
                 matches!(s, Speller::English(e) if e.dictionary.check(&format!("{}g", text.to_lowercase())))
             })
+        {
+            return true;
+        }
+        // ubab’ uMkhize, sikabab’uMkhize: isiZulu drops a vowel before another.
+        let shortened = |part: &str| self.0.iter().any(|s| s.knows_shortened(part));
+        if word.clipped && shortened(text)
+            || text.split_once('\'').is_some_and(|(a, b)| shortened(a) && self.knows(b, names))
         {
             return true;
         }
@@ -601,6 +612,8 @@ mod tests {
         assert!(!misspelt_in(&[Language::Afrikaans], text).is_empty());
         let mixed = "Ngithumele i-SMS ku-Facebook nge-computer.";
         assert_eq!(misspelt_in(&[Language::IsiZulu, Language::English], mixed), [""; 0]);
+        let shortened = "Ubab’ uMkhize ukhuluma nobab’uZulu. Umntn’ ukhala.";
+        assert_eq!(misspelt_in(&[Language::IsiZulu], shortened), ["Umntn"]);
         assert_eq!(misspelt_in(&[Language::Afrikaans], "Ma-hulle se kar. ’n Ou man."), [""; 0]);
         assert_eq!(misspelt_in(&[Language::Afrikaans], "Hy het verlede week gekom teh."), ["teh"]);
     }

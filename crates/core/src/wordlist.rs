@@ -153,6 +153,13 @@ impl WordList {
         }
     }
 
+    /// ubab for ubaba, where isiZulu drops the last vowel in speech.
+    pub fn knows_shortened(&self, part: &str) -> bool {
+        matches!(self.rules, Rules::IsiZulu(_))
+            && part.chars().count() > 2
+            && ['a', 'e', 'i', 'o', 'u'].iter().any(|vowel| self.knows(&format!("{part}{vowel}")))
+    }
+
     /// The nearest words, best first.
     pub fn suggest(&self, word: &str) -> Vec<String> {
         const FURTHEST: f32 = 2.2;

@@ -3,10 +3,15 @@
 # the rules, so one is usually enough.
 
 baba
+he
 ibhokisi
 ifekthri
-ihektha
 igciwane
+ihektha
+ihelikhopta
+ijakalasi
+ikhayithi
+ikota
 intanethi
 iphrojekthi
 irejista
@@ -14,13 +19,16 @@ irekhodi
 isabelomali
 isampula
 isigceme
+isiphaza
 isofa
 isonkontileka
 iwebhusayithi
 mama
+oh
 ubungozi
 ukuhlukunyezwa
 ukulwisana
+ulofu
 umkhankaso
 usonkontileka
 utshalomali
