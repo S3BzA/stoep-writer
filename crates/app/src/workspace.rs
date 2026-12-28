@@ -12,7 +12,7 @@ use eframe::egui::{
     Modifiers, Panel, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, WidgetInfo, pos2, vec2,
 };
-use stoep_core::editor::{Editor, Match, Pos};
+use stoep_core::editor::{Editor, Match, Pos, Search};
 use stoep_core::export::{Format, export};
 use stoep_core::files::{safe_name, write_atomic};
 use stoep_core::layout::Config;
@@ -57,11 +57,11 @@ enum Showing {
 struct Find {
     query: String,
     with: String,
-    match_case: bool,
+    how: Search,
     replacing: bool,
     matches: Vec<Match>,
     /// What `matches` was computed for.
-    seen: Option<(u64, String, bool)>,
+    seen: Option<(u64, String, Search)>,
     grab_focus: bool,
 }
 
@@ -355,6 +355,17 @@ impl Workspace {
                     let at = |offset| Pos::new(spot.block, offset);
                     self.editor.select(at(spot.start), at(spot.end));
                     self.canvas.reveal(true);
+                }
+                stats::Ask::Find(words, from) => {
+                    self.turn_to(Showing::Page);
+                    self.editor.move_to(Pos::new(from.block, from.start), false);
+                    self.open_find(false);
+                    if let Some(find) = &mut self.find {
+                        find.query = words;
+                        find.how.whole_words = true;
+                    }
+                    self.update_matches();
+                    self.step_matches(1);
                 }
                 stats::Ask::OpenNote(at) => self.open_note(ui.ctx(), at, common),
                 stats::Ask::AddCharacter(name) => {
@@ -1092,7 +1103,7 @@ impl Workspace {
         self.find = Some(Find {
             query,
             with,
-            match_case: false,
+            how: Search::default(),
             replacing,
             matches: Vec::new(),
             seen: None,
@@ -1102,11 +1113,30 @@ impl Workspace {
 
     fn update_matches(&mut self) {
         let Some(find) = &mut self.find else { return };
-        let key = (self.editor.version(), find.query.clone(), find.match_case);
+        let key = (self.editor.version(), find.query.clone(), find.how);
         if find.seen.as_ref() != Some(&key) {
-            find.matches = self.editor.find_all(&find.query, find.match_case);
+            find.matches = self.editor.find_all(&find.query, find.how);
             find.seen = Some(key);
         }
+    }
+
+    /// Selects the next match after the cursor, or the one before it.
+    fn step_matches(&mut self, step: isize) {
+        let Some(find) = &self.find else { return };
+        if find.matches.is_empty() {
+            return;
+        }
+        let here = self.editor.sel.head;
+        let (start, _) = self.editor.sel.range();
+        let n = find.matches.len();
+        let i = if step > 0 {
+            find.matches.iter().position(|m| Pos::new(m.block, m.start) >= here).unwrap_or(0)
+        } else {
+            find.matches.iter().rposition(|m| Pos::new(m.block, m.start) < start).unwrap_or(n - 1)
+        };
+        let m = find.matches[i];
+        self.editor.select(Pos::new(m.block, m.start), Pos::new(m.block, m.end));
+        self.canvas.look();
     }
 
     fn find_bar(&mut self, ui: &mut Ui, common: &mut Common) {
@@ -1150,7 +1180,8 @@ impl Workspace {
             if ui.add_enabled(any, Button::new("›")).on_hover_text("Next").clicked() {
                 step = Some(1);
             }
-            ui.checkbox(&mut find.match_case, "Match case");
+            ui.checkbox(&mut find.how.match_case, "Match case");
+            ui.checkbox(&mut find.how.whole_words, "Whole words");
             if !find.query.is_empty() {
                 ui.weak(match (current, find.matches.len()) {
                     (_, 0) => "Nothing found".to_owned(),
@@ -1168,27 +1199,12 @@ impl Workspace {
             step = Some(1);
         }
         if replace_all {
-            let n = self.editor.replace_all(&find.query, find.match_case, &find.with);
+            let n = self.editor.replace_all(&find.query, find.how, &find.with);
             common.say(format!("Replaced {}. Ctrl+Z undoes it.", count(n, "match", "matches")));
         }
         self.update_matches();
-        if let (Some(step), Some(find)) = (step, &self.find)
-            && !find.matches.is_empty()
-        {
-            let here = self.editor.sel.head;
-            let (start, _) = self.editor.sel.range();
-            let n = find.matches.len();
-            let i = if step > 0 {
-                find.matches.iter().position(|m| Pos::new(m.block, m.start) >= here).unwrap_or(0)
-            } else {
-                find.matches
-                    .iter()
-                    .rposition(|m| Pos::new(m.block, m.start) < start)
-                    .unwrap_or(n - 1)
-            };
-            let m = find.matches[i];
-            self.editor.select(Pos::new(m.block, m.start), Pos::new(m.block, m.end));
-            self.canvas.look();
+        if let Some(step) = step {
+            self.step_matches(step);
         }
         if close {
             self.find = None;

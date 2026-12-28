@@ -103,6 +103,10 @@ pub fn manuscript() -> String {
     let mut out = String::new();
     for (i, (paragraphs, slow, talk)) in shapes.into_iter().enumerate() {
         out += &format!("# {}\n\n", NAMES[i]);
+        if NAMES[i] == "The Bridge" {
+            out += "A heron stood in the shallows below the bridge, as grey as the stones. Nobody \
+                    spoke. The heron did not look up, and then it was gone.\n\n";
+        }
         for _ in 0..paragraphs {
             let kind = roll(10);
             // Some people are only in part of the story.

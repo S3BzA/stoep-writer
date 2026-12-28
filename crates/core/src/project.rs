@@ -860,7 +860,7 @@ fn read_notes(dir: &Path) -> Vec<Note> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{Editor, Pos};
+    use crate::editor::{Editor, Pos, Search};
 
     fn library() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
@@ -1137,7 +1137,7 @@ mod tests {
             let at = project.add_note(NoteKind::Character, "Thandi").unwrap();
             ed.move_to(ed.end(), false);
             ed.type_text("INT. KITCHEN - DAY\nHello there.\nThe *old* kettle.");
-            let kettle = ed.find_all("*old* kettle", true)[0];
+            let kettle = ed.find_all("*old* kettle", Search::default())[0];
             ed.select(Pos::new(kettle.block, kettle.start), Pos::new(kettle.block, kettle.end));
             let mut comment = Comment::new(ed.add_mark().unwrap());
             comment.text = "Which kettle?\nAsk her.".into();

@@ -52,6 +52,14 @@ struct Change {
     marks_after: Vec<Mark>,
 }
 
+/// How to look for something.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    pub match_case: bool,
+    /// Rain, but not the rain in train.
+    pub whole_words: bool,
+}
+
 /// A stretch of text matching a search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Match {
@@ -1075,11 +1083,11 @@ impl Editor {
 
     // ---- Searching -------------------------------------------------------
 
-    pub fn find_all(&self, query: &str, match_case: bool) -> Vec<Match> {
+    pub fn find_all(&self, query: &str, how: Search) -> Vec<Match> {
         let fold = |c: char| match c {
             '’' | '‘' => '\'',
             '“' | '”' => '"',
-            c if match_case => c,
+            c if how.match_case => c,
             c => c.to_lowercase().next().unwrap_or(c),
         };
         let needle: Vec<char> = query.chars().map(fold).collect();
@@ -1091,7 +1099,13 @@ impl Editor {
             let hay: Vec<char> = b.chars().iter().map(|ch| fold(ch.c)).collect();
             let mut i = 0;
             while i + needle.len() <= hay.len() {
-                if hay[i..i + needle.len()] == needle[..] {
+                let end = i + needle.len();
+                let joined = |at: usize| {
+                    let sides = [at.checked_sub(1).map(|i| hay[i]), hay.get(at).copied()];
+                    sides.into_iter().all(|c| c.is_some_and(char::is_alphanumeric))
+                };
+                let whole = !(joined(i) || joined(end));
+                if hay[i..end] == needle[..] && (whole || !how.whole_words) {
                     found.push(Match { block, start: i, end: i + needle.len() });
                     i += needle.len();
                 } else {
@@ -1103,8 +1117,8 @@ impl Editor {
     }
 
     /// Replaces every match as a single undo step. Returns how many.
-    pub fn replace_all(&mut self, query: &str, match_case: bool, with: &str) -> usize {
-        let found = self.find_all(query, match_case);
+    pub fn replace_all(&mut self, query: &str, how: Search, with: &str) -> usize {
+        let found = self.find_all(query, how);
         let (Some(first), Some(last)) = (found.first(), found.last()) else { return 0 };
         let (lo, hi) = (first.block, last.block + 1);
         let mut span = self.doc.blocks[lo..hi].to_vec();
@@ -1197,6 +1211,8 @@ impl Editor {
 mod tests {
     use super::*;
     use BlockKind::*;
+
+    const EXACT: Search = Search { match_case: true, whole_words: false };
 
     fn script() -> Editor {
         Editor::new(Document::new(Medium::Screenplay))
@@ -1296,7 +1312,7 @@ mod tests {
     }
 
     fn select(ed: &mut Editor, words: &str) {
-        let m = ed.find_all(words, true)[0];
+        let m = ed.find_all(words, EXACT)[0];
         ed.select(Pos::new(m.block, m.start), Pos::new(m.block, m.end));
     }
 
@@ -1400,7 +1416,7 @@ mod tests {
         ed.type_text("rain on rain, and rain again.\nMore rain here.");
         let first = mark(&mut ed, "rain, and");
         let last = mark(&mut ed, "here");
-        assert_eq!(ed.replace_all("rain", true, "hail and wind"), 4);
+        assert_eq!(ed.replace_all("rain", EXACT, "hail and wind"), 4);
         assert_eq!(marked(&ed, first), "hail and wind, and");
         assert_eq!(marked(&ed, last), "here");
         ed.undo();
@@ -1496,7 +1512,7 @@ mod tests {
                         ed.insert_cut(blocks, &cut);
                     }
                     7 => {
-                        ed.replace_all("ab", true, "ba");
+                        ed.replace_all("ab", EXACT, "ba");
                     }
                     _ => {
                         let headings: Vec<usize> = (ed.doc().outline().iter())
@@ -1594,9 +1610,11 @@ mod tests {
     fn find_ignores_case_and_quote_style() {
         let mut ed = novel();
         ed.type_text("It's here. IT'S gone.");
-        assert_eq!(ed.find_all("it's", false).len(), 2);
-        assert_eq!(ed.find_all("It's", true).len(), 1);
-        assert_eq!(ed.replace_all("it's", false, "That is"), 2);
+        assert_eq!(ed.find_all("it's", Search::default()).len(), 2);
+        assert_eq!(ed.find_all("It's", EXACT).len(), 1);
+        let whole = Search { whole_words: true, ..Search::default() };
+        assert_eq!((ed.find_all("it", whole).len(), ed.find_all("i", whole).len()), (2, 0));
+        assert_eq!(ed.replace_all("it's", Search::default(), "That is"), 2);
         assert_eq!(ed.current().text(), "That is here. That is gone.");
         ed.undo();
         assert_eq!(ed.current().text(), "It’s here. IT’S gone.");

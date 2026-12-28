@@ -1679,9 +1679,9 @@ fn stats_show_who_is_in_the_book() {
     rig.key(Modifiers::NONE, Key::F3);
     assert!(rig.has("Not in the book by name: Karel"));
     // Somebody without a note is noticed, and gets one.
-    rig.lacks("Naledi, ");
+    rig.lacks("Naledi, named");
     rig.click("+ Naledi");
-    assert!(rig.has("Naledi, ") && rig.has("Added Naledi to your characters"));
+    assert!(rig.has("Naledi, named") && rig.has("Added Naledi to your characters"));
     rig.lacks("+ Naledi");
     assert!(rig.folder("The Long Dry").join("notes/characters/Naledi.md").exists());
     rig.shot("s2-people");
@@ -1701,4 +1701,27 @@ fn stats_show_who_is_in_the_book() {
     rig.screen.get_by_label_contains("Thandi Mokoena, named").click();
     rig.settle();
     assert!(rig.has("Delete"));
+}
+
+#[test]
+fn stats_show_the_words_of_a_book() {
+    let mut rig = with_novel(vec2(1240.0, 3200.0), "");
+    rig.key(Modifiers::NONE, Key::F3);
+    rig.shot("s3-words");
+    assert!(rig.has("Pieter, ") && rig.has("river, "));
+    rig.click("Include names");
+    rig.shot("s3-words-without-names");
+    // Last lines take the place of the first ones.
+    rig.click("Last lines");
+    rig.shot("s3-last-lines");
+    // A word opens in the text, with a way to the next one, and only whole
+    // words are found.
+    rig.screen.get_all_by_label_contains("river, ").next().unwrap().click();
+    rig.settle();
+    assert!(rig.has("Whole words") && rig.has("1 of "));
+    rig.shot("s3-found");
+    rig.click("›");
+    assert!(rig.has("2 of "));
+    rig.write("X");
+    assert!(!rig.manuscript("The Long Dry").contains("rXiver"));
 }

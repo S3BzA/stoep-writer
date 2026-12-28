@@ -7,6 +7,7 @@ use crate::proof::words;
 
 pub mod people;
 mod speech;
+pub mod words;
 
 /// The book taken apart once, for everything else to count.
 #[derive(Clone, Debug, Default)]

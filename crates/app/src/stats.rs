@@ -11,14 +11,17 @@ use stoep_core::editor::Editor;
 use stoep_core::language::Language;
 use stoep_core::project::Project;
 use stoep_core::stats::people::capitalised;
+use stoep_core::stats::words::Tally;
 use stoep_core::stats::{Spot, Text};
 
 use crate::pattern::{self, Fade};
 use crate::theme::Palette;
 use crate::widgets::{number, primary, quiet, title};
 
+mod cloud;
 mod people;
 mod shape;
+mod words;
 
 /// Widest the sheet gets, and what stays free around it.
 const SHEET: f32 = 800.0;
@@ -33,22 +36,26 @@ pub enum Ask {
     Show(Spot),
     OpenNote(usize),
     AddCharacter(String),
+    /// Look for this in the whole book, starting at a spot.
+    Find(String, Spot),
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Shape,
     People,
+    Words,
 }
 
 impl Part {
-    const ALL: [Self; 2] = [Self::Shape, Self::People];
+    const ALL: [Self; 3] = [Self::Shape, Self::People, Self::Words];
 
     /// On its button, and above it on the sheet.
     fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Shape => ("Shape", "The shape of the book"),
             Self::People => ("People", "The people"),
+            Self::Words => ("Words", "Your words"),
         }
     }
 }
@@ -64,6 +71,8 @@ pub struct Stats {
     /// The titles of the notes that `people` was worked out from.
     noted: Option<Vec<String>>,
     people: people::People,
+    words: Option<words::Words>,
+    chosen: words::Choices,
     /// Scroll to this part on the next frame.
     go: Option<Part>,
 }
@@ -75,7 +84,10 @@ impl Stats {
         if self.read.as_ref() != Some(&now) {
             self.text = Text::read(editor.doc(), &project.meta.languages);
             self.names = capitalised(&self.text);
+            let languages = &project.meta.languages;
+            let tally = Tally::new(&self.text, &self.names, languages);
             self.shape = shape::Shape::new(&self.text);
+            self.words = Some(words::Words::new(&self.text, &tally, editor.doc(), languages));
             self.noted = None;
             self.read = Some(now);
         }
@@ -164,6 +176,11 @@ impl Stats {
             match part {
                 Part::Shape => self.shape.show(ui, &self.text, p, asks),
                 Part::People => self.people.show(ui, &self.text, p, asks),
+                Part::Words => {
+                    if let Some(words) = &mut self.words {
+                        words.show(ui, &self.text, &mut self.chosen, p, asks);
+                    }
+                }
             }
         }
     }
