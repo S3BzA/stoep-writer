@@ -13,6 +13,7 @@ See your book from a distance, on a page of stats.
   - **Your writing habit:** a calendar of the past year, your records, and when you might reach your target.
   - **Just for fun:** how long it takes to read, which famous book is as long, your longest sentence, and words you used only once.
 - **Share your word cloud** as a picture. Click Share while you look at the stats.
+- **Nicknames.** Under the name of a character in Notes, write what else they are called. The stats count those names too, and none of them is marked as misspelt.
 - **Find whole words only**, such as rain but not train. Tick Whole words beside the search box.
 
 ## 0.4.0

@@ -1359,6 +1359,9 @@ fn notes_keep_what_is_written_in_them() {
     rig.click("Notes");
     rig.click("+  Add a character");
     rig.write("Thandi Mokoena");
+    rig.shot("40-notes-empty");
+    rig.key(Modifiers::NONE, Key::Tab);
+    rig.write("Tannie T, the boss");
     rig.key(Modifiers::NONE, Key::Tab);
     rig.write("Keeps the farm. Never says what she means.");
     rig.shot("40-notes");
@@ -1373,6 +1376,7 @@ fn notes_keep_what_is_written_in_them() {
         .collect();
     assert_eq!(notes.len(), 1);
     assert!(notes[0].contains("Thandi Mokoena") && notes[0].contains("Never says"), "{notes:?}");
+    assert!(notes[0].contains("\nAlso known as: Tannie T, the boss\n"), "{notes:?}");
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {
@@ -1710,6 +1714,19 @@ fn stats_show_who_is_in_the_book() {
     rig.screen.get_by_label_contains("Thandi Mokoena, named").click();
     rig.settle();
     assert!(rig.has("Delete"));
+    // Somebody can be in the book by another name.
+    rig.click("Notes");
+    rig.click("Karel");
+    let field = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+        n.placeholder().is_some_and(|text| text.starts_with("Also known as"))
+    };
+    rig.screen.get_by(field).click();
+    rig.settle();
+    rig.write("Farmhand, the farmers");
+    rig.settle();
+    assert!(rig.has("Karel, named"));
+    rig.lacks("Not in the book by name");
+    rig.shot("s2-people-known-as");
 }
 
 #[test]

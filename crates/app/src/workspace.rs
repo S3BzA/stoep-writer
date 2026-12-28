@@ -1038,6 +1038,23 @@ impl Workspace {
         }
         let mut changed = name.changed();
         let renamed = changed;
+        let mut known = false;
+        if note.kind == NoteKind::Character {
+            let also = egui::TextEdit::singleline(&mut note.known_as)
+                .hint_text("Also known as: nicknames, with commas")
+                .text_color(common.palette.faint)
+                .frame(Frame::NONE)
+                .desired_width(f32::INFINITY);
+            known = ui
+                .add(also)
+                .on_hover_text(
+                    "Other names, with commas between. The stats count each just as you write it, \
+                     and none is marked as misspelt.",
+                )
+                .changed();
+            changed |= known;
+            ui.add_space(4.0);
+        }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             self.comments_about(ui, at, common);
             let note = &mut self.project.notes[at];
@@ -1052,9 +1069,9 @@ impl Workspace {
         if changed {
             self.note_edited_at = Some(ui.input(|i| i.time));
         }
-        if renamed {
+        if renamed || known {
             // The plan shows the name too.
-            if !self.project.plan.cards.is_empty() {
+            if renamed && !self.project.plan.cards.is_empty() {
                 self.plan_edited_at = self.note_edited_at;
             }
             self.vocabulary += 1;

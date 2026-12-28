@@ -79,7 +79,7 @@ pub struct Stats {
     names: HashMap<String, usize>,
     shape: shape::Shape,
     /// The titles of the notes that `people` was worked out from.
-    noted: Option<Vec<String>>,
+    noted: Option<Vec<(String, String)>>,
     people: people::People,
     words: Option<words::Words>,
     chosen: words::Choices,
@@ -110,9 +110,15 @@ impl Stats {
             self.noted = None;
             self.read = Some(now);
         }
-        let noted: Vec<String> = project.notes.iter().map(|n| n.title.clone()).collect();
+        let noted: Vec<_> =
+            project.notes.iter().map(|n| (n.title.clone(), n.known_as.clone())).collect();
         if self.noted.as_ref() != Some(&noted) {
-            self.people = people::People::new(&self.text, &self.names, &project.notes);
+            self.people = people::People::new(
+                &self.text,
+                &self.names,
+                &project.notes,
+                &project.meta.languages,
+            );
             self.noted = Some(noted);
         }
     }

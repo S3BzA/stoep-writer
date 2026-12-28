@@ -7,6 +7,7 @@ use eframe::egui::{
     Color32, CornerRadius, FontId, Id, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
 };
+use stoep_core::language::Language;
 use stoep_core::project::{Note, NoteKind};
 use stoep_core::stats::Text;
 use stoep_core::stats::people::{Person, people, unnoted};
@@ -29,10 +30,11 @@ pub struct People {
     noticed: Vec<String>,
 }
 
-/// The titles of the character notes, with their places.
-pub fn characters(notes: &[Note]) -> Vec<(usize, String)> {
-    let of_kind = notes.iter().enumerate().filter(|(_, n)| n.kind == NoteKind::Character);
-    of_kind.map(|(at, n)| (at, n.title.trim().to_owned())).filter(|(_, n)| !n.is_empty()).collect()
+/// What everybody with a note is called, with the places of the notes.
+fn characters(notes: &[Note]) -> impl Iterator<Item = (usize, Vec<String>)> {
+    let named = |n: &Note| n.kind == NoteKind::Character && !n.title.trim().is_empty();
+    let of_kind = notes.iter().enumerate().filter(move |(_, n)| named(n));
+    of_kind.map(|(at, n)| (at, n.called().map(str::to_owned).collect()))
 }
 
 impl People {
@@ -40,14 +42,15 @@ impl People {
         text: &Text,
         names: &std::collections::HashMap<String, usize>,
         notes: &[Note],
+        languages: &[Language],
     ) -> Self {
-        let (places, titles): (Vec<usize>, Vec<String>) = characters(notes).into_iter().unzip();
-        let mut all: Vec<_> = places.into_iter().zip(people(text, &titles)).collect();
+        let (places, called): (Vec<_>, Vec<_>) = characters(notes).unzip();
+        let mut all: Vec<_> = places.into_iter().zip(people(text, &called, languages)).collect();
         all.sort_by_key(|(_, person)| usize::MAX - person.total());
         let missing = all.iter().filter(|(_, p)| p.total() == 0).map(|(_, p)| p.name.clone());
         let missing = missing.collect();
         all.retain(|(_, person)| person.total() > 0);
-        let mut noticed = unnoted(names, notes.iter().map(|n| n.title.as_str()));
+        let mut noticed = unnoted(names, notes.iter().flat_map(Note::called));
         noticed.truncate(6);
         Self { all, missing, noticed }
     }

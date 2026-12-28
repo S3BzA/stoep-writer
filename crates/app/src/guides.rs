@@ -689,6 +689,12 @@ const TOPICS: [Topic; 10] = [
                  puts a note away. Names you add there are never marked as misspelt.",
             ),
             (
+                "Nicknames.",
+                "Under the name of a character, write what else they are called, with commas \
+                 between: Voldemort, the Dark Lord. These are not marked as misspelt either, and \
+                 the stats of a book count them as that character.",
+            ),
+            (
                 "Find and replace.",
                 "Press Ctrl+F to find something, or Ctrl+H to replace it. Tick Whole words to \
                  find rain but not the rain in train.",
@@ -769,8 +775,9 @@ const TOPICS: [Topic; 10] = [
             (
                 "Your people.",
                 "Characters are found by the names of their notes. “Thandi Mokoena” is found as \
-                 Thandi and as Mokoena, but not as “she”. A name you use often without a note is \
-                 offered to you, and a click adds it.",
+                 Thandi and as Mokoena, but not as “she”. Add nicknames under the name in the \
+                 note, and each counts just as you wrote it. A name you use often without a note \
+                 is offered to you, and a click adds it.",
             ),
             (
                 "Who is talking.",

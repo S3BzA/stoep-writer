@@ -496,11 +496,22 @@ impl NoteKind {
 pub struct Note {
     pub kind: NoteKind,
     pub title: String,
+    /// What else a character is called, with commas between.
+    pub known_as: String,
     pub body: String,
     path: PathBuf,
 }
 
+/// How the line with the other names of a character starts in their file.
+const KNOWN_AS: &str = "Also known as:";
+
 impl Note {
+    /// The title and any other names.
+    pub fn called(&self) -> impl Iterator<Item = &str> {
+        let also = self.known_as.split([',', ';', '\n']);
+        [self.title.as_str()].into_iter().chain(also).map(str::trim).filter(|n| !n.is_empty())
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -725,7 +736,13 @@ impl Project {
         let dir = self.dir.join(NOTES).join(kind.folder());
         fs::create_dir_all(&dir)?;
         let path = unused(&dir, &safe_name(title), ".md");
-        self.notes.push(Note { kind, title: title.trim().to_owned(), body: String::new(), path });
+        self.notes.push(Note {
+            kind,
+            title: title.trim().to_owned(),
+            known_as: String::new(),
+            body: String::new(),
+            path,
+        });
         let at = self.notes.len() - 1;
         self.save_note(at)?;
         Ok(at)
@@ -734,7 +751,11 @@ impl Project {
     pub fn save_note(&mut self, at: usize) -> Result<()> {
         self.keep_copy();
         let note = &self.notes[at];
-        let text = format!("# {}\n\n{}", note.title.replace('\n', " "), note.body);
+        let mut text = format!("# {}\n\n", note.title.replace('\n', " "));
+        if !note.known_as.trim().is_empty() {
+            text += &format!("{KNOWN_AS} {}\n\n", note.known_as.replace('\n', " ").trim());
+        }
+        text += &note.body;
         write_atomic(&note.path, text.as_bytes())
     }
 
@@ -808,7 +829,7 @@ impl Project {
         self.notes
             .iter()
             .filter(|n| n.kind != NoteKind::Research)
-            .map(|n| n.title.as_str())
+            .flat_map(Note::called)
             .chain(self.meta.dictionary.iter().map(String::as_str))
             .chain([self.meta.title.as_str(), self.meta.author.as_str()])
     }
@@ -848,7 +869,14 @@ fn read_notes(dir: &Path) -> Vec<Note> {
                     Some(title) => (title.trim().to_owned(), rest.trim_start_matches('\n')),
                     None => (path.file_stem()?.to_string_lossy().into_owned(), text.as_str()),
                 };
-                Some(Note { kind, title, body: body.to_owned(), path })
+                let (line, rest) = body.split_once('\n').unwrap_or((body, ""));
+                let also = line.strip_prefix(KNOWN_AS).filter(|_| kind == NoteKind::Character);
+                let (known_as, body) = match also {
+                    Some(names) => (names.trim(), rest.trim_start_matches('\n')),
+                    None => ("", body),
+                };
+                let (known_as, body) = (known_as.to_owned(), body.to_owned());
+                Some(Note { kind, title, known_as, body, path })
             })
             .collect();
         found.sort_by_key(|n| n.title.to_lowercase());
@@ -880,12 +908,16 @@ mod tests {
             project.save_document(ed.doc()).unwrap();
             let at = project.add_note(NoteKind::Character, "Thandi / Mokoena").unwrap();
             project.notes[at].body = "Her laugh.\n\n# Not a title".into();
+            project.notes[at].known_as = "Tandi, die Baas".into();
             project.save_note(at).unwrap();
 
             let (again, doc) = Project::open(&project.dir).unwrap();
             assert_eq!(&doc, ed.doc());
             assert_eq!(again.meta, project.meta);
             assert_eq!(again.notes, project.notes);
+            let called: Vec<&str> = again.notes[0].called().collect();
+            assert_eq!(called, ["Thandi / Mokoena", "Tandi", "die Baas"]);
+            assert!(again.names().any(|name| name == "die Baas"));
         }
         let list = library.list();
         assert_eq!(list.len(), 3);

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Spot, Text, Word};
+use crate::language::Language;
 
 /// Parts of a name that many people share.
 const TITLES: [&str; 46] = [
@@ -87,16 +88,20 @@ impl Person {
     }
 }
 
-/// What a word may stand for: “Thandi’s” and “uThandi” are both Thandi.
-fn stems(word: &str) -> Vec<String> {
+/// What a word may stand for: “Thandi’s” is Thandi, and so is “uThandi” in
+/// isiZulu.
+fn stems(word: &str, zulu: bool) -> Vec<String> {
     let mut out = vec![word.to_owned()];
     let plain = word.split_once('\'').map_or(word, |(stem, _)| stem);
     let first = plain.split('-').next().unwrap_or(plain);
     // An isiZulu prefix, which is a capital itself at the start of a
-    // sentence.
-    let mut letters = plain.char_indices().skip(1);
-    let inner = letters.find(|(at, c)| *at <= 5 && c.is_uppercase()).map(|(at, _)| &plain[at..]);
-    let inner = inner.filter(|rest| rest.chars().skip(1).any(char::is_lowercase));
+    // sentence. It ends in a vowel, unlike that of McDonald.
+    let mut letters = plain.char_indices().skip(1).filter(|_| zulu);
+    let inner = letters.find(|(at, c)| *at <= 5 && c.is_uppercase()).map(|(at, _)| at);
+    let inner = inner
+        .filter(|at| plain[..*at].ends_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']))
+        .map(|at| &plain[at..])
+        .filter(|rest| rest.chars().skip(1).any(char::is_lowercase));
     out.extend([plain, first].into_iter().chain(inner).map(str::to_owned));
     out.dedup();
     out
@@ -106,8 +111,11 @@ fn is_capital(word: &str) -> bool {
     word.chars().next().is_some_and(char::is_uppercase)
 }
 
-/// Counts how often each of these names is used, in full or in part.
-pub fn people(text: &Text, names: &[String]) -> Vec<Person> {
+/// Counts how often each of these people is named. The first of their names
+/// counts in full and in part, and any others only as they are written: “He
+/// Who Must Not Be Named” is not every “he”.
+pub fn people(text: &Text, called: &[Vec<String>], languages: &[Language]) -> Vec<Person> {
+    let zulu = languages.contains(&Language::IsiZulu);
     let split = |name: &str| -> Vec<String> {
         name.split(|c: char| !(c.is_alphanumeric() || matches!(c, '\'' | '’' | '-')))
             .filter(|part| !part.is_empty())
@@ -116,19 +124,27 @@ pub fn people(text: &Text, names: &[String]) -> Vec<Person> {
     };
     // Every way of writing somebody, from the longest to the shortest.
     let mut ways: HashMap<String, Vec<(Vec<String>, usize)>> = HashMap::new();
-    let parts: Vec<Vec<String>> = names.iter().map(|name| split(name)).collect();
-    for (who, own) in parts.iter().enumerate() {
+    let known: Vec<Vec<Vec<String>>> =
+        called.iter().map(|names| names.iter().map(|name| split(name)).collect()).collect();
+    for (who, names) in known.iter().enumerate() {
         let mut add = |way: Vec<String>| {
             if let Some(first) = way.first().cloned() {
                 ways.entry(first).or_default().push((way, who));
             }
         };
+        let Some((own, also)) = names.split_first() else { continue };
+        let others: Vec<&Vec<Vec<String>>> =
+            known.iter().enumerate().filter(|(i, _)| *i != who).map(|(_, names)| names).collect();
         add(own.clone());
-        let others: HashSet<&String> =
-            parts.iter().enumerate().filter(|(i, _)| *i != who).flat_map(|(_, p)| p).collect();
+        for name in also.iter().filter(|name| !others.iter().any(|names| names.contains(name))) {
+            add(name.clone());
+        }
         for part in own.iter().filter(|_| own.len() > 1) {
-            let shared = others.contains(part) || TITLES.contains(&part.as_str());
-            if !shared && part.chars().count() > 1 {
+            let shared = others.iter().any(|names| {
+                names.first().is_some_and(|name| name.contains(part))
+                    || names.iter().any(|name| name[..] == [part.clone()])
+            });
+            if !shared && !TITLES.contains(&part.as_str()) && part.chars().count() > 1 {
                 add(vec![part.clone()]);
             }
         }
@@ -136,14 +152,18 @@ pub fn people(text: &Text, names: &[String]) -> Vec<Person> {
     ways.values_mut().for_each(|ways| ways.sort_by_key(|(way, _)| usize::MAX - way.len()));
 
     let chapters = text.chapters.len();
-    let mut people: Vec<Person> = names
+    let mut people: Vec<Person> = called
         .iter()
-        .map(|n| Person { name: n.clone(), named: vec![0; chapters], first: vec![None; chapters] })
+        .map(|names| Person {
+            name: names.first().cloned().unwrap_or_default(),
+            named: vec![0; chapters],
+            first: vec![None; chapters],
+        })
         .collect();
     let mut at = 0;
     while at < text.words.len() {
         let here = &text.words[at];
-        let found = stems(&here.text).iter().find_map(|stem| {
+        let found = stems(&here.text, zulu).iter().find_map(|stem| {
             let ways = ways.get(&stem.to_lowercase())?;
             ways.iter().find(|(way, _)| {
                 if let [_] = way[..] {
@@ -154,7 +174,7 @@ pub fn people(text: &Text, names: &[String]) -> Vec<Person> {
                 rest.len() + 1 == way.len()
                     && rest.iter().zip(&way[1..]).all(|(word, part)| {
                         word.sentence == here.sentence
-                            && stems(&word.text).iter().any(|s| s.to_lowercase() == *part)
+                            && stems(&word.text, zulu).iter().any(|s| s.to_lowercase() == *part)
                     })
             })
         });
@@ -296,16 +316,46 @@ mod tests {
     }
 
     fn counted(text: &str, names: &[&str]) -> Vec<Vec<usize>> {
-        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
-        people(&read(text), &names).into_iter().map(|p| p.named).collect()
+        counted_in(Language::English, text, names)
+    }
+
+    /// Other names follow the first after a comma.
+    fn counted_in(language: Language, text: &str, names: &[&str]) -> Vec<Vec<usize>> {
+        let called: Vec<Vec<String>> =
+            names.iter().map(|n| n.split(", ").map(str::to_owned).collect()).collect();
+        people(&read(text), &called, &[language]).into_iter().map(|p| p.named).collect()
     }
 
     #[test]
     fn people_are_known_by_every_form_of_their_name() {
         let text = "# One\n\nThandi Mokoena came. Thandi’s hat fell, and Mokoena laughed.\n\n\
                     # Two\n\nNobody.\n\n# Three\n\nThey saw uThandi, and UThandi saw them.\n";
-        assert_eq!(counted(text, &["Thandi Mokoena"]), [[3, 0, 2]]);
-        assert_eq!(counted(text, &["thandi"]), [[2, 0, 2]]);
+        let zulu = |names| counted_in(Language::IsiZulu, text, names);
+        assert_eq!(zulu(&["Thandi Mokoena"]), [[3, 0, 2]]);
+        assert_eq!(zulu(&["thandi"]), [[2, 0, 2]]);
+        assert_eq!(counted(text, &["thandi"]), [[2, 0, 0]], "not a prefix in English");
+    }
+
+    #[test]
+    fn a_name_inside_another_is_somebody_else() {
+        let text = "# One\n\nDonald met McDonald and MacDonald.\n";
+        for language in [Language::English, Language::IsiZulu] {
+            assert_eq!(counted_in(language, text, &["Donald", "Ronald McDonald"]), [[1], [1]]);
+        }
+    }
+
+    #[test]
+    fn people_are_known_by_other_names_too() {
+        let text = "# One\n\nTom Riddle left. Lord Voldemort came back, and Voldemort’s snake. \
+                    He said nothing. The boss was Tom. Dark clouds came for the Dark Lord. They \
+                    feared he who must not be named.\n";
+        let tom = "Tom Riddle, Voldemort, Lord Voldemort, the Dark Lord, He Who Must Not Be Named";
+        assert_eq!(counted(text, &[tom]), [[6]]);
+        assert_eq!(counted(text, &["Tom Riddle, the boss"]), [[3]]);
+        // What two people are both called is neither, but a chosen name goes
+        // before part of somebody else’s.
+        assert_eq!(counted(text, &["Tom, the boss", "Harry, the boss"]), [[2], [0]]);
+        assert_eq!(counted("# One\n\nRiddle.\n", &["Tom, Riddle", "Mary Riddle"]), [[1], [0]]);
     }
 
     #[test]
