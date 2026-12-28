@@ -5,6 +5,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 ## Unreleased
 
 - **Share** a poem, or a quote from a book or screenplay, as a picture to post online. Select the words and click Share at the top. Choose a square, a portrait or a story, any of the fourteen colour schemes, and the title and name to show.
+- The links in Help work: **Get the latest** and **Report a problem** open in your browser.
 
 ## 0.2.0
 
