@@ -2,6 +2,19 @@
 
 What is new in each version of Stoep Writer, newest first. The section for a version becomes the text of its release.
 
+## Next
+
+See your book from a distance, on a page of stats.
+
+- **Stats**, for books. Open it under More at the top, or press F3. Nearly everything on it leads to its place in the text.
+  - **The shape of the book:** how long each chapter is, how much of it is talking, and where the pace picks up.
+  - **The people:** who is named in which chapter, and who shares chapters with whom.
+  - **Your words:** a word cloud, words you lean on, phrases that come back, and how chapters begin and end.
+  - **Your writing habit:** a calendar of the past year, your records, and when you might reach your target.
+  - **Just for fun:** how long it takes to read, which famous book is as long, your longest sentence, and words you used only once.
+- **Share your word cloud** as a picture. Click Share while you look at the stats.
+- **Find whole words only**, such as rain but not train. Tick Whole words beside the search box.
+
 ## 0.4.0
 
 Find your way around when you have many projects, with a calmer bar at the top while you write.

@@ -21,7 +21,11 @@ pub fn show(
     asks: &mut Vec<Ask>,
 ) {
     let habit = Habit::new(progress);
-    topic(ui, "The past year", "A square for each day. The darker it is, the more you wrote.");
+    topic(
+        ui,
+        "The past year",
+        "A square for each day. The stronger the colour, the more you wrote.",
+    );
     calendar(ui, progress, habit.as_ref(), p);
     let Some(habit) = habit else {
         ui.weak("Your first square is filled in as soon as you write something.");

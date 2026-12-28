@@ -599,7 +599,7 @@ struct Topic {
     points: &'static [(&'static str, &'static str)],
 }
 
-const TOPICS: [Topic; 9] = [
+const TOPICS: [Topic; 10] = [
     Topic {
         name: "Saving",
         points: &[
@@ -688,7 +688,11 @@ const TOPICS: [Topic; 9] = [
                 "Under Notes, keep characters, places and anything else beside the page. Save \
                  puts a note away. Names you add there are never marked as misspelt.",
             ),
-            ("Find and replace.", "Press Ctrl+F to find something, or Ctrl+H to replace it."),
+            (
+                "Find and replace.",
+                "Press Ctrl+F to find something, or Ctrl+H to replace it. Tick Whole words to \
+                 find rain but not the rain in train.",
+            ),
         ],
     },
     Topic {
@@ -746,6 +750,42 @@ const TOPICS: [Topic; 9] = [
                 "Move around.",
                 "Drag a card to move it, or the background to look around. Hold Ctrl and scroll \
                  to zoom, and click Show all to see everything.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Stats",
+        points: &[
+            (
+                "See your book from a distance.",
+                "Open a book, then choose Stats under More at the top, or press F3. It is all \
+                 worked out on this computer, and it never changes your text. Only books have it.",
+            ),
+            (
+                "Click to go there.",
+                "Nearly everything leads to its place in the book: a chapter, a name, a word or \
+                 a line. Press F3 again to come back to where you were.",
+            ),
+            (
+                "Your people.",
+                "Characters are found by the names of their notes. “Thandi Mokoena” is found as \
+                 Thandi and as Mokoena, but not as “she”. A name you use often without a note is \
+                 offered to you, and a click adds it.",
+            ),
+            (
+                "Who is talking.",
+                "Everything between quotation marks counts as talking. It is a good guess, not \
+                 an exact count.",
+            ),
+            (
+                "Your habit.",
+                "Days count from when the project was started here. Text that you paste counts \
+                 as written on that day.",
+            ),
+            (
+                "Share it.",
+                "Click Share at the top while you look at the stats to make a picture of your \
+                 word cloud. Untick Include names first to keep your characters out of it.",
             ),
         ],
     },
@@ -831,6 +871,7 @@ const TOPICS: [Topic; 9] = [
         points: &[
             ("F1", "Cheat sheet or formatting guide"),
             ("F2", "Plan"),
+            ("F3", "Stats, for a book"),
             ("F11", "Focus mode"),
             ("Ctrl+1 to Ctrl+7", "What the paragraph is"),
             ("Tab, Shift+Tab", "In prose, indent a line or take that away"),

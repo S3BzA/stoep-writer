@@ -709,6 +709,7 @@ fn help_explains_saving_and_the_rest() {
         "Outline and notes",
         "Comments",
         "Planning",
+        "Stats",
         "Focus and goals",
         "Spelling",
         "Exporting",
@@ -1801,4 +1802,34 @@ fn stats_end_with_some_fun() {
     rig.shot("s5-jump");
     rig.click("Share");
     rig.shot("s5-share");
+    rig.click("Cancel");
+    // Going to a word and back again leaves the page where it was.
+    rig.click("shallows");
+    rig.lacks("Used only once");
+    rig.key(Modifiers::NONE, Key::F3);
+    let word = rig.screen.get_by_label("shallows").rect();
+    assert!((100.0..800.0).contains(&word.center().y), "{word:?}");
+}
+
+#[test]
+fn stats_suit_the_dark_and_a_small_window() {
+    let tone = |name: &str| format!("mode = \"dark\"\ndark = \"{name}\"\n");
+    let mut rig = with_novel(vec2(1240.0, 4600.0), &tone("phthalo"));
+    rig.key(Modifiers::NONE, Key::F3);
+    rig.shot("s6-dark");
+    let mut rig = with_novel(vec2(720.0, 480.0), &tone("warm-black"));
+    rig.key(Modifiers::NONE, Key::F3);
+    for part in ["Shape", "People", "Words", "Habit", "Fun"] {
+        rig.click(part);
+        rig.shot(&format!("s6-small-{}", part.to_lowercase()));
+    }
+    assert!(rig.has("Back to writing"));
+    // The search box and all that is beside it still fit.
+    rig.key(CTRL, Key::H);
+    for button in ["Replace all", "Whole words", "Close"] {
+        let at = rig.screen.get_by_label(button).rect();
+        assert!(at.right() < 720.0 && at.width() > 30.0, "{button}: {at:?}");
+    }
+    rig.lacks("Back to writing");
+    rig.shot("s6-small-replace");
 }

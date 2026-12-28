@@ -44,6 +44,7 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 - **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, and an empty line in a book becomes a scene break.
 - **South African English, Afrikaans and isiZulu.** Spelling is checked on your own computer, and it knows a *bakkie* from a *koppie*. Choose a language for each project, and allow words from the others if you mix them. Grammar is checked in English only.
 - **Plan your story** as a mind map of ideas, characters and places.
+- **Stats** for a book: chapter lengths, pace, who appears where, a word cloud, a writing calendar and a few things just for fun.
 - **Characters, places and notes** beside the page, and names that complete themselves in scripts.
 - **Comments** to yourself on any words. They are never exported.
 - **An outline** to jump between chapters or scenes, or drag them into a new order.
@@ -90,6 +91,7 @@ There is no date for this yet.
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline |
 | Shift+Enter | New line within a paragraph |
 | F2 | Plan the story as a mind map |
+| F3 | Stats, for a book |
 | Ctrl+M | Comment on the selected words |
 | F4, Shift+F4 | Next comment, the one before |
 | Ctrl+F, Ctrl+H | Find, replace |

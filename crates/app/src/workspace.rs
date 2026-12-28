@@ -1151,7 +1151,9 @@ impl Workspace {
             .matches
             .iter()
             .position(|m| (Pos::new(m.block, m.start), Pos::new(m.block, m.end)) == (start, end));
-        ui.horizontal(|ui| {
+        // In a small window it takes a second line.
+        let wide = ui.available_width() > if find.replacing { 960.0 } else { 640.0 };
+        let bar = |ui: &mut Ui| {
             let query = ui.add(
                 egui::TextEdit::singleline(&mut find.query)
                     .id(Id::unique("find-query"))
@@ -1191,10 +1193,19 @@ impl Workspace {
                     (None, n) => count(n, "match", "matches"),
                 });
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if wide {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    close = quiet(ui, "Close").clicked();
+                });
+            } else {
                 close = quiet(ui, "Close").clicked();
-            });
-        });
+            }
+        };
+        if wide {
+            ui.horizontal(bar);
+        } else {
+            ui.horizontal_wrapped(bar);
+        }
         if replace && let Some(i) = current {
             let m = find.matches[i];
             self.editor.replace_span(m.block, m.start, m.end, &find.with);

@@ -2,9 +2,10 @@
 
 use std::f32::consts::TAU;
 
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
-    pos2, vec2,
+    Color32, CornerRadius, FontId, Id, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2,
+    vec2,
 };
 use stoep_core::project::{Note, NoteKind};
 use stoep_core::stats::Text;
@@ -55,8 +56,8 @@ impl People {
         topic(
             ui,
             "Who appears where",
-            "Everybody with a note under Characters. The darker the square, the more often they \
-             are named in that chapter.",
+            "Everybody with a note under Characters. The stronger the colour, the more often \
+             they are named in that chapter.",
         );
         if self.all.is_empty() {
             ui.weak("Nobody with a note is named in the book yet.");
@@ -108,9 +109,12 @@ impl People {
             let about = format!("{}, named {}", person.name, times(person.total()));
             let response = hot(ui, label, Id::unique(("stats-person", row)), &about);
             let ink = if response.hovered() { p.accent } else { p.ink };
-            let painter = ui.painter().with_clip_rect(label.intersect(ui.clip_rect()));
-            let font = FontId::proportional(14.0);
-            painter.text(label.left_center(), Align2::LEFT_CENTER, &person.name, font, ink);
+            let mut job =
+                LayoutJob::simple_singleline(person.name.clone(), FontId::proportional(14.0), ink);
+            job.wrap = TextWrapping::truncate_at_width(label.width());
+            let galley = ui.painter().layout_job(job);
+            let corner = label.left_center() - vec2(0.0, galley.size().y / 2.0);
+            ui.painter().galley(corner, galley, ink);
             if response.clicked() {
                 asks.push(Ask::OpenNote(*note));
             }
