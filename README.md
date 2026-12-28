@@ -42,7 +42,7 @@ Stoep Writer never goes online by itself, so it won’t tell you about a new ver
 
 - **Real pages for every kind of work.** Books look like a paperback or a standard manuscript. Screenplays follow the industry layout: 12 point Courier, about a minute of screen time per page, with (MORE) and (CONT’D) added where a speech crosses a page. Prose, for poetry and looser pieces, keeps every line and gap just as you type it.
 - **Formats while you type.** Start a line with `INT.` and it becomes a scene heading. A name leads to dialogue, and an empty line in a book becomes a scene break.
-- **South African English, Afrikaans and isiZulu.** Spelling is checked on your own computer, and it knows a *bakkie* from a *koppie*. Choose the languages of each project, and mix them as you please. Grammar is checked in English only.
+- **South African English, Afrikaans and isiZulu.** Spelling is checked on your own computer, and it knows a *bakkie* from a *koppie*. Choose a language for each project, and allow words from the others if you mix them. Grammar is checked in English only.
 - **Plan your story** as a mind map of ideas, characters and places.
 - **Characters, places and notes** beside the page, and names that complete themselves in scripts.
 - **Comments** to yourself on any words. They are never exported.

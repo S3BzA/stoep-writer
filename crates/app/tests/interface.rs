@@ -1081,14 +1081,13 @@ fn projects_can_mix_languages() {
     let mut rig = Rig::new();
     rig.click("Start writing");
     rig.click("Book");
-    rig.click("Afrikaans");
-    assert!(rig.has("New chapters are named in English."));
-    rig.click("English");
-    assert!(rig.has("Choose every language you use in it."));
-    // There must be at least one.
-    rig.click("Afrikaans");
+    // One click changes the language, whatever it was before.
     rig.click("isiZulu");
-    assert!(rig.has("New chapters are named in Afrikaans."));
+    rig.click("Afrikaans");
+    rig.lacks("Also allow Afrikaans");
+    rig.click("Also allow English");
+    rig.click("Also allow English");
+    rig.click("Also allow isiZulu");
     rig.shot("l0-languages");
     rig.write("Die Droogte");
     rig.click("Create");
@@ -1107,13 +1106,12 @@ fn projects_can_mix_languages() {
     rig.click("‹  Projects");
     rig.click("New project");
     rig.click("Screenplay");
-    assert!(rig.has("Languages"));
     rig.write("Ikhaya");
     rig.click("Create");
     let details = std::fs::read_to_string(rig.folder("Ikhaya").join("project.toml")).unwrap();
     assert!(details.contains("Geskryf deur"), "{details}");
     rig.click("Ikhaya");
-    rig.click("Afrikaans");
+    rig.click("isiZulu");
     rig.shot("l2-about");
     rig.click("Done");
     let details = std::fs::read_to_string(rig.folder("Ikhaya").join("project.toml")).unwrap();

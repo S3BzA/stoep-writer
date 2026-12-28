@@ -781,9 +781,9 @@ const TOPICS: [Topic; 9] = [
                  grammar in English. It all happens on this computer. Nothing is sent anywhere.",
             ),
             (
-                "Choosing languages.",
-                "Choose them when you start a project, or click its title at the top. With more \
-                 than one, you can mix them, even within a sentence.",
+                "Choosing a language.",
+                "Choose what a project is written in when you start it, or click its title at \
+                 the top. If you mix languages, allow words in the others there too.",
             ),
             (
                 "isiZulu.",

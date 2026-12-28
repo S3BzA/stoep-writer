@@ -4,7 +4,7 @@ What is new in each version of Stoep Writer, newest first. The section for a ver
 
 ## Unreleased
 
-- **Afrikaans and isiZulu.** Choose the languages of a project when you start it, or by clicking its title at the top. Spelling is checked in all of them at once, so you can mix them. Chapters, title pages and scene headings follow the language too. Grammar is still checked in English only.
+- **Afrikaans and isiZulu.** Choose what a project is written in when you start it, or by clicking its title at the top. If you mix languages, you can allow words in the others too. Chapters, title pages and scene headings follow the language. Grammar is still checked in English only.
 - **Share** a poem, or a quote from a book or screenplay, as a picture to post online. Select the words and click Share at the top. Choose a square, a portrait or a story, any of the fourteen colour schemes, and the title and name to show.
 - The links in Help work: **Get the latest** and **Report a problem** open in your browser.
 

@@ -450,30 +450,33 @@ fn saved_in(ui: &mut Ui, common: &mut Common, title: &str) {
 
 /// Page size, for books whether to see a manuscript or a paperback, and for
 /// prose what to do with titles.
-/// Which languages the spelling checker should know in this project.
+/// The language of a project, and any others whose words may turn up in it.
 pub fn language_choices(ui: &mut Ui, meta: &mut Meta) {
-    let mut chosen = meta.languages.clone();
-    row(ui, "Languages", |ui| {
-        for language in Language::ALL.into_iter().rev() {
-            let on = chosen.contains(&language);
-            if ui.selectable_label(on, language.label()).clicked() {
-                if !on {
-                    chosen.push(language);
-                } else if chosen.len() > 1 {
-                    chosen.retain(|l| *l != language);
-                }
+    let mut main = meta.language();
+    let mut others: Vec<_> = meta.languages.iter().copied().skip(1).collect();
+    row(ui, "Written in", |ui| {
+        let options = Language::ALL.map(|l| (l, l.label()));
+        choices(ui, &mut main, &options.into_iter().rev().collect::<Vec<_>>());
+    });
+    others.retain(|l| *l != main);
+    row(ui, "Also allow words in", |ui| {
+        for language in Language::ALL.into_iter().rev().filter(|l| *l != main) {
+            let on = others.contains(&language);
+            let button = ui.selectable_label(on, language.label());
+            // Screen readers need to tell these from the row above.
+            button.widget_info(|| {
+                let name = format!("Also allow {}", language.label());
+                WidgetInfo::selected(Role::CheckBox, true, on, name)
+            });
+            if button.clicked() {
+                if on { others.retain(|l| *l != language) } else { others.push(language) }
             }
         }
     });
-    if chosen != meta.languages {
-        meta.set_languages(chosen);
+    others.insert(0, main);
+    if others != meta.languages {
+        meta.set_languages(others);
     }
-    let about = if meta.languages.len() > 1 && meta.medium == Medium::Novel {
-        format!("New chapters are named in {}.", meta.language().label())
-    } else {
-        "Choose every language you use in it.".to_owned()
-    };
-    ui.label(RichText::new(about).small().weak());
 }
 
 pub fn page_choices(ui: &mut Ui, meta: &mut Meta) -> bool {
