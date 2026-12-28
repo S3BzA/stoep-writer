@@ -13,6 +13,7 @@ mod planner;
 mod preferences;
 mod settings;
 mod share;
+mod stats;
 mod theme;
 mod typefaces;
 mod widgets;

@@ -28,6 +28,7 @@ use crate::library::{OWN_AUTHOR, language_choices, page_choices};
 use crate::planner::{self, PLAN_ZOOM, Planner};
 use crate::settings::{PAGE_ZOOM, Zoom};
 use crate::share::Share;
+use crate::stats::{self, Stats};
 use crate::theme::{Palette, serif};
 use crate::typefaces;
 use crate::widgets::{count, dialog, entry, field, number, primary, quiet, quiet_menu, title};
@@ -43,6 +44,14 @@ enum Tab {
     Outline,
     Notes,
     Comments,
+}
+
+/// What takes up the middle of the window.
+#[derive(Clone, Copy, PartialEq)]
+enum Showing {
+    Page,
+    Plan,
+    Stats,
 }
 
 struct Find {
@@ -78,8 +87,8 @@ pub struct Workspace {
     note: Option<usize>,
     note_edited_at: Option<f64>,
     planner: Planner,
-    /// The plan is showing instead of the page.
-    planning: bool,
+    stats: Stats,
+    showing: Showing,
     plan_edited_at: Option<f64>,
     comment: Option<comments::Open>,
     comment_search: String,
@@ -127,7 +136,8 @@ impl Workspace {
             note: None,
             note_edited_at: None,
             planner: Planner::new(),
-            planning: false,
+            stats: Stats::default(),
+            showing: Showing::Page,
             plan_edited_at: None,
             comment: None,
             comment_search: String::new(),
@@ -148,6 +158,11 @@ impl Workspace {
 
     pub fn medium(&self) -> Medium {
         self.project.meta.medium
+    }
+
+    /// Only books have them.
+    fn has_stats(&self) -> bool {
+        self.medium() == Medium::Novel
     }
 
     pub fn title(&self) -> &str {
@@ -299,20 +314,43 @@ impl Workspace {
             || self.comments_edited_at.is_some()
     }
 
-    // ---- The plan ---------------------------------------------------------
+    // ---- The plan and the stats -------------------------------------------
 
-    fn plan(&mut self, on: bool) {
-        if self.planning == on {
+    fn turn_to(&mut self, showing: Showing) {
+        if self.showing == showing {
             return;
         }
-        self.planning = on;
-        if on {
+        if self.showing == Showing::Plan {
+            self.planner.finish_typing(&mut self.project.plan);
+        }
+        self.showing = showing;
+        if showing == Showing::Page {
+            self.canvas.reveal(true);
+        } else {
             self.comment = None;
             self.find = None;
+        }
+        if showing == Showing::Plan {
             self.planner.open(&mut self.project);
-        } else {
-            self.planner.finish_typing(&mut self.project.plan);
-            self.canvas.reveal(true);
+        }
+    }
+
+    /// Goes there, or back to the page from there.
+    fn toggle(&mut self, showing: Showing) {
+        self.turn_to(if self.showing == showing { Showing::Page } else { showing });
+    }
+
+    fn show_stats(&mut self, ui: &mut Ui, common: &mut Common) {
+        let p = common.palette;
+        for ask in self.stats.show(ui, &self.editor, self.vocabulary, &self.project, &p) {
+            match ask {
+                stats::Ask::Leave => self.turn_to(Showing::Page),
+                stats::Ask::GoTo(block) => {
+                    self.turn_to(Showing::Page);
+                    self.editor.move_to(Pos::new(block, 0), false);
+                    self.canvas.reveal(true);
+                }
+            }
         }
     }
 
@@ -323,7 +361,7 @@ impl Workspace {
         }
         for ask in asks {
             match ask {
-                planner::Ask::Leave => self.plan(false),
+                planner::Ask::Leave => self.turn_to(Showing::Page),
                 planner::Ask::OpenNote(at) => self.open_note(ui.ctx(), at, common),
             }
         }
@@ -383,8 +421,10 @@ impl Workspace {
         self.update_matches();
 
         egui::CentralPanel::no_frame().frame(Frame::new().fill(p.desk)).show(ui, |ui| {
-            if self.planning {
-                return self.show_plan(ui, common);
+            match self.showing {
+                Showing::Page => {}
+                Showing::Plan => return self.show_plan(ui, common),
+                Showing::Stats => return self.show_stats(ui, common),
             }
             let remarks = self.remarks();
             let view = View {
@@ -481,10 +521,13 @@ impl Workspace {
             self.step_comments(ctx, false, common);
         }
         if pressed(Modifiers::NONE, Key::F2) && !common.focus {
-            self.plan(!self.planning);
+            self.toggle(Showing::Plan);
+        }
+        if pressed(Modifiers::NONE, Key::F3) && !common.focus && self.has_stats() {
+            self.toggle(Showing::Stats);
         }
         if pressed(Modifiers::NONE, Key::F11) {
-            self.plan(false);
+            self.turn_to(Showing::Page);
             common.set_focus(ctx, !common.focus);
             self.canvas.reveal(true);
         }
@@ -505,7 +548,9 @@ impl Workspace {
             || common.preferences_open
             || egui::Popup::is_any_open(ctx);
         if !busy && ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.comment.is_some() {
+            if self.showing == Showing::Stats {
+                self.turn_to(Showing::Page);
+            } else if self.comment.is_some() {
                 self.close_comment(ctx);
                 self.canvas.reveal(false);
             } else if self.find.take().is_some() {
@@ -536,16 +581,16 @@ impl Workspace {
                     self.share(common);
                 }
                 if quiet(ui, "Focus").on_hover_text("Only the page (F11)").clicked() {
-                    self.plan(false);
+                    self.turn_to(Showing::Page);
                     common.set_focus(ui.ctx(), true);
                     self.canvas.reveal(true);
                 }
-                let plan =
-                    Button::new("Plan").selected(self.planning).frame_when_inactive(self.planning);
+                let planning = self.showing == Showing::Plan;
+                let plan = Button::new("Plan").selected(planning).frame_when_inactive(planning);
                 let plan = ui.add(plan);
                 right = plan.rect.left();
                 if plan.on_hover_text("A mind map of your story (F2)").clicked() {
-                    self.plan(!self.planning);
+                    self.toggle(Showing::Plan);
                 }
             });
             // The title sits in the middle of the window, or as near to that as
@@ -578,6 +623,9 @@ impl Workspace {
         if item(ui, "Find and replace", "Ctrl+H") {
             self.open_find(true);
         }
+        if self.has_stats() && item(ui, "Stats", "F3") {
+            self.toggle(Showing::Stats);
+        }
         if item(ui, guides::name(self.medium()), "F1") {
             self.toggle_guide();
         }
@@ -598,7 +646,14 @@ impl Workspace {
             ui.style_mut()
                 .text_styles
                 .insert(egui::TextStyle::Body, egui::FontId::proportional(12.5));
-            if self.planning {
+            if self.showing == Showing::Stats {
+                ui.weak("Click a part of a chart to go there. F3 brings you back.");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.saved_or_not(ui, common);
+                });
+                return;
+            }
+            if self.showing == Showing::Plan {
                 let ideas = self.project.plan.cards.len();
                 ui.weak(count(ideas, "card", "cards"));
                 ui.weak("·");
@@ -760,7 +815,7 @@ impl Workspace {
                 if ui.selectable_label(self.tab == tab, name).clicked() {
                     self.tab = tab;
                     // So that the writer can go on typing.
-                    if self.planning {
+                    if self.showing == Showing::Plan {
                         self.planner.take_keyboard();
                     } else {
                         self.canvas.take_keyboard();
@@ -853,7 +908,7 @@ impl Workspace {
             Medium::Prose => "+  Title",
         };
         if quiet(ui, RichText::new(label).color(p.accent)).clicked() {
-            self.plan(false);
+            self.turn_to(Showing::Page);
             let chapters = self.outline.iter().filter(|o| o.level == 0).count();
             match self.medium() {
                 Medium::Novel => {
@@ -865,12 +920,12 @@ impl Workspace {
             self.canvas.reveal(true);
         }
         if let Some((from, to)) = shift {
-            self.plan(false);
+            self.turn_to(Showing::Page);
             self.editor.move_section(from, to);
             self.canvas.reveal(true);
         }
         if let Some(block) = go {
-            self.plan(false);
+            self.turn_to(Showing::Page);
             self.editor.move_to(Pos::new(block, 0), false);
             self.canvas.reveal(true);
         }
@@ -999,7 +1054,7 @@ impl Workspace {
                 }
                 Err(e) => common.fail(format!("Not saved: {e:#}")),
             }
-            if self.planning {
+            if self.showing == Showing::Plan {
                 self.planner.take_keyboard();
             } else {
                 self.canvas.reveal(false);
@@ -1010,7 +1065,7 @@ impl Workspace {
     // ---- Finding ----------------------------------------------------------
 
     fn open_find(&mut self, replacing: bool) {
-        self.plan(false);
+        self.turn_to(Showing::Page);
         let selected = self.editor.selected();
         let query = match &selected[..] {
             [one] if one.len() < 80 => one.text(),

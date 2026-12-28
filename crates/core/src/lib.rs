@@ -17,4 +17,5 @@ pub mod plan;
 pub mod project;
 pub mod proof;
 pub mod smart;
+pub mod stats;
 pub mod wordlist;

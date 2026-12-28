@@ -13,6 +13,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use stoep_writer::app::{App, Places};
 use tempfile::TempDir;
 
+mod novel;
+
 struct Rig {
     screen: Harness<'static, App>,
     home: TempDir,
@@ -1614,4 +1616,54 @@ fn every_edge_and_corner_resizes_the_window() {
         rig.screen.event(button(false));
         rig.settle();
     }
+}
+
+/// Opens a long book, as if it had been written over the past year.
+fn with_novel(size: Vec2, tone: &str) -> Rig {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("Projects/The Long Dry");
+    std::fs::create_dir_all(folder.join("notes/characters")).unwrap();
+    std::fs::write(folder.join("manuscript.md"), novel::manuscript()).unwrap();
+    let meta = "title = \"The Long Dry\"\nauthor = \"Naledi Botha\"\nmedium = \"novel\"\n";
+    std::fs::write(folder.join("project.toml"), meta).unwrap();
+    let look = "welcomed = true\nauthor = \"Naledi\"\nguide_on_open = false\n";
+    std::fs::write(home.path().join("preferences.toml"), format!("{look}{tone}")).unwrap();
+    let mut rig = Rig::at(home, size);
+    rig.click("The Long Dry");
+    rig
+}
+
+#[test]
+fn stats_show_the_shape_of_a_book() {
+    let mut rig = with_novel(vec2(1240.0, 860.0), "");
+    rig.more("Stats");
+    assert!(rig.has("The shape of the book") && rig.has("The longest is"));
+    rig.shot("s1-shape");
+    // A chapter opens where it starts, and the stats are a key away.
+    rig.screen.get_by_label_contains("Paraffin, ").click();
+    rig.settle();
+    rig.lacks("The shape of the book");
+    rig.write("Smoke and ");
+    assert!(rig.manuscript("The Long Dry").contains("# Smoke and Paraffin\n"));
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("Smoke and Paraffin, "));
+    rig.key(Modifiers::NONE, Key::Escape);
+    rig.lacks("The shape of the book");
+    // The plan and the stats take turns.
+    rig.key(Modifiers::NONE, Key::F2);
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("The shape of the book"));
+    rig.click("Back to writing");
+
+    let mut rig = Rig::new();
+    rig.start("Book", "Empty");
+    rig.key(Modifiers::NONE, Key::F3);
+    assert!(rig.has("Nothing is written yet"));
+    rig.shot("s0-empty");
+    let mut rig = Rig::new();
+    rig.start("Screenplay", "Script");
+    rig.key(Modifiers::NONE, Key::F3);
+    rig.lacks("Back to writing");
+    rig.click("More");
+    rig.lacks("Stats");
 }

@@ -1,0 +1,185 @@
+//! The stats of a book: a portrait of it on one long sheet, in which nearly
+//! everything can be clicked to go there.
+
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2,
+};
+use stoep_core::editor::Editor;
+use stoep_core::project::Project;
+use stoep_core::stats::Text;
+
+use crate::pattern::{self, Fade};
+use crate::theme::Palette;
+use crate::widgets::{number, primary, quiet, title};
+
+mod shape;
+
+/// Widest the sheet gets, and what stays free around it.
+const SHEET: f32 = 800.0;
+const GAP: f32 = 24.0;
+
+/// What the rest of the window has to do.
+pub enum Ask {
+    Leave,
+    /// Show the start of a block.
+    GoTo(usize),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Shape,
+}
+
+impl Part {
+    const ALL: [Self; 1] = [Self::Shape];
+
+    /// On its button, and above it on the sheet.
+    fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Shape => ("Shape", "The shape of the book"),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Stats {
+    /// Version of the text and of its names that this was worked out from.
+    seen: Option<(u64, u64)>,
+    text: Text,
+    shape: shape::Shape,
+    /// Scroll to this part on the next frame.
+    go: Option<Part>,
+}
+
+impl Stats {
+    fn update(&mut self, editor: &Editor, vocabulary: u64, project: &Project) {
+        let now = (editor.version(), vocabulary);
+        if self.seen == Some(now) {
+            return;
+        }
+        self.seen = Some(now);
+        self.text = Text::read(editor.doc(), &project.meta.languages);
+        self.shape = shape::Shape::new(&self.text);
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        editor: &Editor,
+        vocabulary: u64,
+        project: &Project,
+        p: &Palette,
+    ) -> Vec<Ask> {
+        self.update(editor, vocabulary, project);
+        let mut asks = Vec::new();
+        pattern::paint(ui.painter(), ui.available_rect_before_wrap(), p, Fade::Even);
+        self.toolbar(ui, p, &mut asks);
+        ScrollArea::vertical().id_salt("stats").auto_shrink(false).show(ui, |ui| {
+            let room = ui.available_rect_before_wrap();
+            let width = (room.width() - 2.0 * GAP).min(SHEET);
+            let left = room.center().x - width / 2.0;
+            let sheet = Rect::from_x_y_ranges(left..=left + width, room.y_range());
+            ui.scope_builder(UiBuilder::new().max_rect(sheet), |ui| {
+                let padding = if width < 560.0 { 20 } else { 40 };
+                Frame::new()
+                    .fill(p.page)
+                    .stroke((1.0, p.line))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(padding, 32))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        self.sheet(ui, project, p, &mut asks);
+                    });
+                ui.add_space(GAP);
+            });
+        });
+        asks
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui, p: &Palette, asks: &mut Vec<Ask>) {
+        Frame::new().fill(p.desk).inner_margin(Margin::symmetric(14, 4)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for part in Part::ALL {
+                    if quiet(ui, part.names().0).clicked() {
+                        self.go = Some(part);
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary(ui, p, "Back to writing").clicked() {
+                        asks.push(Ask::Leave);
+                    }
+                });
+            });
+        });
+    }
+
+    fn sheet(&mut self, ui: &mut Ui, project: &Project, p: &Palette, asks: &mut Vec<Ask>) {
+        ui.vertical_centered(|ui| {
+            ui.label(title(project.meta.display_title(), 32.0));
+            let words = self.text.word_count();
+            let chapters = self.text.chapters.len();
+            ui.weak(if words == 0 {
+                "Nothing is written yet. This page fills up as your book does.".to_owned()
+            } else {
+                format!(
+                    "{} in {}",
+                    crate::widgets::count(words, "word", "words"),
+                    crate::widgets::count(chapters, "chapter", "chapters")
+                )
+            });
+        });
+        if self.text.words.is_empty() {
+            return;
+        }
+        for part in Part::ALL {
+            ui.add_space(36.0);
+            let heading = ui.label(title(part.names().1, 24.0));
+            if self.go == Some(part) {
+                self.go = None;
+                heading.scroll_to_me(Some(Align::TOP));
+            }
+            match part {
+                Part::Shape => self.shape.show(ui, &self.text, p, asks),
+            }
+        }
+    }
+}
+
+/// A smaller heading, with a line on what is below it.
+fn topic(ui: &mut Ui, name: &str, about: &str) {
+    ui.add_space(14.0);
+    ui.label(title(name, 18.0));
+    if !about.is_empty() {
+        ui.add(egui::Label::new(RichText::new(about).weak()).wrap());
+    }
+    ui.add_space(6.0);
+}
+
+/// The lighter shade of the accent, for whatever stands beside it.
+fn tint(p: &Palette, strength: f32) -> Color32 {
+    p.page.lerp_to_gamma(p.accent, strength)
+}
+
+/// Says what a colour means.
+fn key(ui: &mut Ui, colour: Color32, name: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(11.0, 11.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(3), colour);
+    ui.label(RichText::new(name).small());
+}
+
+/// Part of a chart that can be clicked, and says what it is.
+fn hot(ui: &Ui, rect: Rect, id: egui::Id, name: &str) -> Response {
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn percent(part: f32) -> String {
+    format!("{}%", number((part * 100.0).round() as usize))
+}
+
+fn chapter_name(text: &Text, chapter: usize) -> &str {
+    let title = text.chapters[chapter].title.as_str();
+    if title.is_empty() { "Untitled" } else { title }
+}

@@ -8,7 +8,7 @@ use eframe::egui::{
 use stoep_core::comments::Comment;
 use stoep_core::project::NoteKind;
 
-use super::{Tab, Workspace};
+use super::{Showing, Tab, Workspace};
 use crate::app::Common;
 use crate::canvas::Remark;
 use crate::widgets::{count, name_field, primary, quiet, quiet_menu};
@@ -56,7 +56,7 @@ impl Workspace {
 
     /// Starts a comment on the selected words.
     pub(super) fn add_comment(&mut self, ctx: &Context, common: &mut Common) {
-        self.plan(false);
+        self.turn_to(Showing::Page);
         self.close_comment(ctx);
         let Some(id) = self.editor.add_mark() else {
             return common.say("Select some words first, then add a comment to them.");
@@ -76,7 +76,7 @@ impl Workspace {
     /// Goes to the words a comment is about, and opens it there.
     pub(super) fn go_to_comment(&mut self, ctx: &Context, id: u32) {
         let Some(mark) = self.editor.mark(id).copied() else { return };
-        self.plan(false);
+        self.turn_to(Showing::Page);
         self.open_comment(ctx, id);
         self.editor.move_to(mark.start, false);
         self.canvas.reveal(true);

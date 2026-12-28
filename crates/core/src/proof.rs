@@ -51,10 +51,10 @@ pub struct English {
     extra: HashSet<String>,
 }
 
-struct Word {
-    start: usize,
-    end: usize,
-    text: String,
+pub(crate) struct Word {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
     /// Followed by an apostrophe, as in walkin’.
     clipped: bool,
 }
@@ -64,7 +64,7 @@ fn is_apostrophe(c: char) -> bool {
 }
 
 /// Splits text into words, keeping apostrophes and hyphens inside them.
-fn words(chars: &[char]) -> Vec<Word> {
+pub(crate) fn words(chars: &[char]) -> Vec<Word> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
